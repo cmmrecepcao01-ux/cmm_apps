@@ -677,6 +677,7 @@
     <div id="provModalContent"></div>
 </div>
 
+<script src="documentos_oficiais.js"></script>
 <script>
 Chart.defaults.color = '#ffffff';
 Chart.defaults.font.size = 13;
@@ -1930,14 +1931,16 @@ function loadProvidencias(callback) {
         .then(response => response.json())
         .then(data => {
             if (Array.isArray(data)) {
-                providenciasData = data;
+                providenciasData = montarDocumentosElaborados(data);
             } else {
                 console.error("Dados de providencias invalidos:", data);
+                providenciasData = montarDocumentosElaborados([]);
             }
             if (callback) callback();
         })
         .catch(err => {
             console.error("Erro ao carregar providencias:", err);
+            providenciasData = montarDocumentosElaborados([]);
             if (callback) callback();
         });
 }
@@ -1957,7 +1960,8 @@ function sincronizarDriveManual() {
             if (res && res.success) {
                 alert(`Sincronização concluída com sucesso!\n\nNovos arquivos importados: ${res.novos}`);
                 loadProvidencias(() => {
-                    filterAndRenderProvidencias();
+                    updateProvidenciasResumoContadores();
+                    applyProvidenciasFiltersAndRender();
                 });
             } else if (res && res.error) {
                 alert(`Erro ao sincronizar: ${res.error}`);
@@ -1975,6 +1979,8 @@ function sincronizarDriveManual() {
         });
 }
 
+// O tipo vale pelo comeco do nome do documento: uma mensagem que envia uma
+// notificacao conta como mensagem, nao como notificacao.
 function verificarTipoDocumento(prov, ass, tipo) {
     function normalizar(str) {
         if (!str) return "";
@@ -1984,28 +1990,54 @@ function verificarTipoDocumento(prov, ass, tipo) {
                   .replace(/[\u0300-\u036f]/g, "") // remove acentos
                   .trim();
     }
-    
+
     const provNorm = normalizar(prov);
-    const assNorm = normalizar(ass);
     const tipoNorm = normalizar(tipo); // 'notific', 'ofic', 'msg', 'relatorio', 'ata'
-    
-    if (tipoNorm === 'notific') {
-        return provNorm.includes("notific") || assNorm.includes("notific");
-    }
-    if (tipoNorm === 'ofic') {
-        return provNorm.includes("ofic") || assNorm.includes("ofic");
-    }
-    if (tipoNorm === 'msg' || tipoNorm === 'mensagem') {
-        return provNorm.includes("msg") || provNorm.includes("mensagem") || 
-               assNorm.includes("msg") || assNorm.includes("mensagem");
-    }
-    if (tipoNorm === 'relatorio') {
-        return provNorm.includes("relator") || assNorm.includes("relator");
-    }
-    if (tipoNorm === 'ata' || tipoNorm === 'ata de reuniao') {
-        return provNorm.includes("ata") || assNorm.includes("ata");
-    }
+
+    if (tipoNorm === 'notific') return /^notific/.test(provNorm);
+    if (tipoNorm === 'ofic') return /^oficio/.test(provNorm);
+    if (tipoNorm === 'msg' || tipoNorm === 'mensagem') return /^(msg|mensagem)/.test(provNorm);
+    if (tipoNorm === 'relatorio') return /^relatorio/.test(provNorm);
+    if (tipoNorm === 'ata' || tipoNorm === 'ata de reuniao') return /^ata\b/.test(provNorm);
     return false;
+}
+
+// Junta a lista oficial (documentos_oficiais.js) com o que a planilha trouxer
+// de novo a partir da data de corte, sem minutas, copias, testes ou repetidos.
+function montarDocumentosElaborados(planilha) {
+    if (typeof DOCUMENTOS_OFICIAIS === "undefined") return planilha;
+
+    const tipos = ['notific', 'ofic', 'msg', 'relatorio', 'ata'];
+    const semAcento = s => (s || "").toString().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const ordem = d => (d || "").split("/").reverse().join("");
+    const tipoDe = p => tipos.find(t => verificarTipoDocumento(p, "", t));
+    const numero = p => {
+        const m = semAcento(p).match(/(CMM|DL)[-\s_]*0*(\d+)(-70\.2)?/);
+        return m ? m[1] + m[2] + (m[3] || "") : "";
+    };
+    const chave = d => {
+        const n = numero(d.ref || d.providencia);
+        return n ? [tipoDe(d.providencia), n, d.contratada].join("|") : "";
+    };
+
+    const jaContados = new Set(DOCUMENTOS_OFICIAIS.map(chave).filter(Boolean));
+    const novos = planilha.filter(p => {
+        if (ordem(p.data) <= ordem(DATA_CORTE_DOCUMENTOS) || !tipoDe(p.providencia)) return false;
+        if (/MINUTA|BACKUP|COPIA|TESTE|MODELO|SEGUNDA VIA|EXCLUIDO/.test(semAcento(p.providencia + " " + p.assunto))) return false;
+        const k = chave(p);
+        if (k && jaContados.has(k)) return false;
+        if (k) jaContados.add(k);
+        return true;
+    });
+
+    // "Respondido" marcado na planilha vale tambem para a lista oficial
+    const respondidos = new Set(planilha
+        .filter(p => ["SIM", "RESOLVIDO"].includes(semAcento(p.respondido).trim()))
+        .map(chave).filter(Boolean));
+    const oficiais = DOCUMENTOS_OFICIAIS.map(d =>
+        respondidos.has(chave(d)) ? Object.assign({}, d, { respondido: "SIM" }) : d);
+
+    return novos.concat(oficiais);
 }
 
 function updateProvidenciasResumoContadores() {
