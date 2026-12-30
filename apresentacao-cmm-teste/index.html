@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Centro de Motomecanização · PMESP</title>
+<link rel="icon" href="img/brasao.png">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<div id="palco">
+
+  <!-- 0 · PARTIDA -->
+  <section class="cena" id="partida" data-nome="Partida">
+    <div class="foto-fundo" style="background-image:url(img/portao.jpg)"></div>
+    <div class="farol esq"></div><div class="farol dir"></div>
+
+    <div class="ignicao">
+      <svg class="conta-giros" viewBox="0 0 400 400" id="contaGiros"></svg>
+      <button id="btnPartida"><span>DAR</span><strong>PARTIDA</strong></button>
+      <p>Centro de Motomecanização</p>
+    </div>
+
+    <div class="revelacao">
+      <div class="emblema">
+        <img class="asa" src="img/asa.png" alt="">
+        <img class="brasao" src="img/brasao.png" alt="Brasão do CMM">
+      </div>
+      <div class="titulo-abertura">
+        <span class="orgao">Polícia Militar do Estado de São Paulo</span>
+        <h1><span>Centro de</span><span>Motomecanização</span></h1>
+        <div class="faixa"></div>
+        <p class="lema">Provendo meios, transportando segurança</p>
+        <button class="btn-ouro" data-ir="painel">Entrar na oficina <b>›</b></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 1 · PAINEL -->
+  <section class="cena" id="painel" data-nome="Painel de bordo">
+    <header><span class="os">Painel de bordo</span><h2>Para onde vamos, comandante?</h2></header>
+    <div class="instrumentos" id="instrumentos"></div>
+  </section>
+
+  <!-- 2 · ESTRUTURA -->
+  <section class="cena" id="estrutura" data-nome="Estrutura">
+    <header><span class="os">O.S. 01</span><h2>Estrutura do CMM</h2></header>
+    <svg id="ligacoes" viewBox="0 0 1600 900"></svg>
+    <div id="organograma"></div>
+  </section>
+
+  <!-- 3 · TRANSPORTE -->
+  <section class="cena" id="transporte" data-nome="Transporte">
+    <header><span class="os">O.S. 02</span><h2>Transporte</h2><span class="fonte">Fonte: SAT/CMM</span></header>
+    <div class="fotos">
+      <figure class="anim" style="--d:.1"><img src="img/onibus.jpg" alt="Ônibus"></figure>
+      <figure class="anim" style="--d:.25"><img src="img/caminhao.jpg" alt="Caminhão policial"></figure>
+      <figure class="anim" style="--d:.4"><img src="img/guincho.jpg" alt="Guincho"></figure>
+    </div>
+    <div class="placas">
+      <div class="placa anim" style="--d:.55"><b data-n="155860">0</b><span>pessoas transportadas</span></div>
+      <div class="placa anim" style="--d:.68"><b data-n="4170">0</b><span>transportes efetuados</span></div>
+      <div class="placa anim" style="--d:.81"><b data-n="871">0</b><span>viaturas guinchadas</span></div>
+      <div class="placa anim" style="--d:.94"><b data-n="1535">0</b><span>PM habilitados pela autoescola</span></div>
+    </div>
+  </section>
+
+  <!-- 4 · COMBUSTÍVEIS -->
+  <section class="cena" id="combustiveis" data-nome="Combustíveis">
+    <header><span class="os">O.S. 03</span><h2>Combustíveis e insumos · 2025</h2><span class="fonte">Fonte: St Combustíveis/CMM</span></header>
+    <div class="total-grande anim" style="--d:.1"><span>Valor anual</span><b data-n="222224034.79" data-f="brl">0</b><small>média quinzenal de R$ 9.259.334,78</small></div>
+    <div class="abas anim" style="--d:.2">
+      <button data-visao="valor" class="on">Valor em R$</button>
+      <button data-visao="litros">Combustíveis em litros</button>
+      <button data-visao="itens">Óleos, fluidos e filtros (quantidade)</button>
+    </div>
+    <div id="barras"></div>
+  </section>
+
+  <!-- 5 · MANUTENÇÃO -->
+  <section class="cena" id="manutencao" data-nome="Manutenção">
+    <header><span class="os">O.S. 04</span><h2>Manutenção de Frota</h2><span class="fonte">Fonte: Seç Manut Serv/CMM · mesma escala nos seis mostradores (0 a 1.200)</span></header>
+    <div id="mostradores"></div>
+  </section>
+
+  <!-- 6 · GARANTIAS -->
+  <section class="cena" id="garantias" data-nome="Garantias">
+    <header><span class="os">O.S. 05</span><h2>Gestão de Garantias de Frota</h2><span class="fonte">Fonte: Gestão de Garantias/CMM · 30/12/26</span></header>
+    <div class="rosca anim" style="--d:.1">
+      <svg viewBox="0 0 200 200">
+        <circle cx="100" cy="100" r="80" class="trilho"/>
+        <circle cx="100" cy="100" r="80" class="pend" pathLength="100"/>
+        <circle cx="100" cy="100" r="80" class="exec" pathLength="100"/>
+      </svg>
+      <div><b data-n="1800">0</b><span>acionamentos<br>reportados</span></div>
+    </div>
+    <div class="legenda">
+      <div class="item ok anim" style="--d:.5"><b data-n="1321">0</b><span>serviços executados</span><i>73%</i></div>
+      <div class="item nok anim" style="--d:.65"><b data-n="479">0</b><span>serviços pendentes</span><i>27%</i></div>
+    </div>
+    <h3 class="anim" style="--d:.8">Documentação produzida</h3>
+    <div class="pastas">
+      <div class="pasta anim" style="--d:.9"><b data-n="28">0</b><span>Notificações</span></div>
+      <div class="pasta anim" style="--d:1"><b data-n="3">0</b><span>Ofícios</span></div>
+      <div class="pasta anim" style="--d:1.1"><b data-n="14">0</b><span>Mensagens</span></div>
+      <div class="pasta anim" style="--d:1.2"><b data-n="16">0</b><span>Relatórios</span></div>
+      <div class="pasta anim" style="--d:1.3"><b data-n="10">0</b><span>Atas de reunião</span></div>
+    </div>
+  </section>
+
+  <!-- 7 · DESPESAS -->
+  <section class="cena" id="despesas" data-nome="Despesas">
+    <header><span class="os">O.S. 06</span><h2>Principais despesas</h2><span class="fonte">Fonte: Seç Manut Serv/CMM</span></header>
+    <div class="lista-despesas">
+      <h3>Empenhadas em 2026</h3>
+      <div class="linha anim" style="--d:.15"><span>Combustíveis</span><b data-n="206148237.95" data-f="brl">0</b></div>
+      <div class="linha anim" style="--d:.25"><span>Aquisição de viaturas diversas <small>janeiro a junho</small></span><b data-n="51458801.34" data-f="brl">0</b></div>
+      <div class="linha anim" style="--d:.35"><span>Manutenção de viaturas policiais</span><b data-n="1793446.48" data-f="brl">0</b></div>
+      <div class="linha anim" style="--d:.45"><span>Peças de reposição e acessórios</span><b data-n="517232.66" data-f="brl">0</b></div>
+      <div class="linha anim" style="--d:.55"><span>Serviços de limpeza</span><b data-n="332810.36" data-f="brl">0</b></div>
+      <div class="linha anim" style="--d:.65"><span>Conservação e manutenção de imóveis</span><b data-n="10000" data-f="brl">0</b></div>
+    </div>
+    <div class="liquidado">
+      <h3>Total liquidado</h3>
+      <div class="colunas">
+        <div class="col" style="--h:98.9"><b data-n="202.5" data-f="mi">0</b><i></i><span>2024</span></div>
+        <div class="col" style="--h:100"><b data-n="204.8" data-f="mi">0</b><i></i><span>2025</span></div>
+        <div class="col parcial" style="--h:54.4"><b data-n="111.5" data-f="mi">0</b><i></i><span>2026<small>só jan a jun</small></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8 · ENCERRAMENTO -->
+  <section class="cena" id="fim" data-nome="Encerramento">
+    <div class="foto-fundo" style="background-image:url(img/portao.jpg)"></div>
+    <img class="asa-fundo" src="img/asa.png" alt="">
+    <div class="fecho">
+      <img class="anim" style="--d:.1" src="img/brasao.png" alt="Brasão do CMM">
+      <h1 class="anim" style="--d:.45">Centro de Motomecanização</h1>
+      <div class="faixa anim" style="--d:.7"></div>
+      <p class="anim" style="--d:.9">Provendo meios, transportando segurança</p>
+      <button class="btn-ouro anim" style="--d:1.3" data-ir="partida">Desligar o motor</button>
+    </div>
+  </section>
+
+  <!-- barra de cima e de baixo -->
+  <div id="marca"><img src="img/brasao.png" alt=""><span>CMM<small>PMESP</small></span></div>
+  <nav id="comandos">
+    <button id="voltar" title="Voltar (seta esquerda)">‹</button>
+    <div id="estrada">
+      <div id="paradas"></div>
+      <div id="viatura">
+        <svg viewBox="0 0 120 52">
+          <rect class="giro a" x="44" y="3" width="13" height="7" rx="2"/><rect class="giro b" x="58" y="3" width="13" height="7" rx="2"/>
+          <path fill="#eef0f3" d="M4 38v-9q1-5 8-6l19-2 15-10q3-2 8-2h24q5 0 9 4l10 9 14 3q6 2 6 7v6q0 3-3 3H7q-3 0-3-3z"/>
+          <path fill="#1a1f27" d="M38 21l11-7q2-1 4-1h9v9zM66 13h11q4 0 7 3l6 6H66z"/>
+          <path fill="#c8101a" d="M8 29h106v4H8z"/>
+          <g class="roda"><circle cx="30" cy="40" r="10" fill="#0e1116"/><circle cx="30" cy="40" r="4" fill="#9aa4b2"/></g>
+          <g class="roda"><circle cx="92" cy="40" r="10" fill="#0e1116"/><circle cx="92" cy="40" r="4" fill="#9aa4b2"/></g>
+        </svg>
+      </div>
+    </div>
+    <button id="avancar" title="Avançar (seta direita)">›</button>
+    <button id="menu" title="Painel de bordo (M)">☰</button>
+    <button id="som" title="Som do motor">Som: não</button>
+    <button id="cheia" title="Tela cheia (F)">⛶</button>
+  </nav>
+
+  <div id="porta"><div class="ripas"></div><div class="nome"><img src="img/asa.png" alt=""><span></span></div><div class="zebra"></div></div>
+</div>
+<div id="apagado"></div>
+<script src="app.js"></script>
+</body>
+</html>
