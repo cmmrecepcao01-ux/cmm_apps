@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Mechanic,
   AppState,
@@ -174,6 +174,56 @@ const sendToGoogleSheets = async (data: {
   }
 };
 
+// O Supabase devolve no máximo 1000 linhas por consulta. Busca em páginas
+// até trazer a tabela inteira (a tabela services já passou de 1000).
+const PAGE_SIZE = 1000;
+const fetchAllRows = async <T,>(
+  table: string,
+  orderColumn: string,
+  filter?: (q: any) => any
+): Promise<T[]> => {
+  let all: T[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    let query: any = supabase.from(table).select('*');
+    if (filter) query = filter(query);
+    const { data, error } = await query
+      .order(orderColumn, { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    all = all.concat((data || []) as T[]);
+    if (!data || data.length < PAGE_SIZE) break;
+  }
+  return all;
+};
+
+const fetchAllServices = () =>
+  fetchAllRows<ServiceRecord>('services', 'id');
+
+// Só os registros ainda não liberados (pátio + aguardando liberação):
+// consulta leve usada na atualização automática.
+const fetchOpenServices = () =>
+  fetchAllRows<ServiceRecord>('services', 'id', (q) => q.is('releaseToken', null));
+
+const fetchServiceById = async (id: string): Promise<ServiceRecord | null> => {
+  const { data, error } = await supabase
+    .from('services')
+    .select('*')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as ServiceRecord) || null;
+};
+
+// Viatura "no pátio": sem saída e sem liberação
+const isOpenRecord = (s: ServiceRecord) => !s.exitDate && !s.releaseToken;
+
+// Destinos escolhidos já na entrada que não são setores internos do pátio
+const ENTRY_SECTION_STATUS: Record<string, ServiceStatus> = {
+  GARANTIA: ServiceStatus.WARRANTY,
+  CONTRATAÇÃO: ServiceStatus.OUTSOURCED,
+  DESCARGA: ServiceStatus.UNLOADING,
+};
+
 const INITIAL_MECHANICS: Mechanic[] = INITIAL_DATA.map((m) => ({
   ...m,
   passwordSet: false,
@@ -252,12 +302,10 @@ const App: React.FC = () => {
         } else {
           setMechanics(mechData.sort((a, b) => Number(a.id) - Number(b.id)));
         }
-        const { data: servData } = await supabase.from('services').select('*');
-        if (servData) setServices(servData);
-        const { data: vehiclesData } = await supabase
-          .from('vehicles')
-          .select('*');
-        if (vehiclesData) setVehicles(vehiclesData);
+        const servData = await fetchAllServices();
+        setServices(servData);
+        const vehiclesData = await fetchAllRows<Vehicle>('vehicles', 'plate');
+        setVehicles(vehiclesData);
       } catch (e) {
         console.error('Erro ao carregar dados', e);
       } finally {
@@ -266,6 +314,76 @@ const App: React.FC = () => {
     };
     fetchData();
   }, []);
+
+  // Atualização automática da lista (a cada 3 min com a aba visível, ao
+  // voltar para a aba e ao reconectar), para que todos os aparelhos vejam as
+  // ações dos outros. Busca só os registros não liberados + os que estavam
+  // abertos nesta tela e mudaram em outro aparelho (economiza cota do banco).
+  // Resultados de uma busca iniciada antes de uma gravação local são
+  // descartados, para não "desfazer" na tela o que acabou de ser salvo.
+  const writeSeqRef = useRef(0);
+  const refreshingRef = useRef(false);
+  const savingEntryRef = useRef(false);
+  const servicesRef = useRef<ServiceRecord[]>(services);
+  servicesRef.current = services;
+
+  const refreshServices = async () => {
+    if (refreshingRef.current || !navigator.onLine) return;
+    refreshingRef.current = true;
+    const seqAtStart = writeSeqRef.current;
+    try {
+      const open = await fetchOpenServices();
+      const openIds = new Set(open.map((s) => s.id));
+      const changedIds = servicesRef.current
+        .filter((s) => !s.releaseToken && !openIds.has(s.id))
+        .map((s) => s.id);
+      let changed: ServiceRecord[] = [];
+      if (changedIds.length > 0) {
+        const { data, error } = await supabase
+          .from('services')
+          .select('*')
+          .in('id', changedIds);
+        if (error) throw error;
+        changed = (data || []) as ServiceRecord[];
+      }
+      if (seqAtStart !== writeSeqRef.current) return;
+      setServices((prev) => {
+        const byId = new Map(prev.map((s) => [s.id, s]));
+        [...open, ...changed].forEach((s) => byId.set(s.id, s));
+        return Array.from(byId.values());
+      });
+    } catch (e) {
+      console.error('Erro ao atualizar lista de serviços', e);
+    } finally {
+      refreshingRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') refreshServices();
+    }, 180000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshServices();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', refreshServices);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', refreshServices);
+    };
+  }, []);
+
+  const applyLocalService = (service: ServiceRecord) => {
+    writeSeqRef.current++;
+    setServices((prev) => {
+      const exists = prev.find((s) => s.id === service.id);
+      return exists
+        ? prev.map((s) => (s.id === service.id ? service : s))
+        : [...prev, service];
+    });
+  };
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -280,27 +398,55 @@ const App: React.FC = () => {
     };
   }, []);
 
-  const persistService = async (service: ServiceRecord) => {
+  const persistService = async (service: ServiceRecord): Promise<boolean> => {
     try {
       const { error } = await supabase.from('services').upsert(service);
       if (error) {
         console.error('Erro técnico no Supabase:', error);
         alert(
-          `ERRO AO SALVAR NO BANCO: ${error.message}\nA viatura não foi finalizada no sistema.`
+          `ERRO AO SALVAR NO BANCO: ${error.message}\nNada foi gravado. Tente novamente.`
         );
-        return;
+        return false;
       }
 
-      setServices((prev) => {
-        const exists = prev.find((s) => s.id === service.id);
-        return exists
-          ? prev.map((s) => (s.id === service.id ? service : s))
-          : [...prev, service];
-      });
+      applyLocalService(service);
+      return true;
     } catch (e) {
       console.error(e);
-      alert('Erro crítico de conexão ao tentar salvar.');
+      alert('Erro crítico de conexão ao tentar salvar. Confira a internet e tente novamente.');
+      return false;
     }
+  };
+
+  // Grava uma alteração SEMPRE sobre a versão atual do banco (e não sobre a
+  // cópia que está na tela, que pode estar desatualizada), evitando que um
+  // aparelho desfaça o que outro gravou (ex.: liberação "voltando" ao pátio).
+  // O "mutate" recebe o registro atual do banco e devolve o registro alterado,
+  // ou um texto de aviso para cancelar a operação.
+  const updateServiceFresh = async (
+    id: string,
+    mutate: (fresh: ServiceRecord) => ServiceRecord | string
+  ): Promise<ServiceRecord | null> => {
+    let fresh: ServiceRecord | null;
+    try {
+      fresh = await fetchServiceById(id);
+    } catch (e) {
+      console.error(e);
+      alert('Sem conexão com o banco. Nada foi gravado. Tente novamente.');
+      return null;
+    }
+    if (!fresh) {
+      alert('Registro não encontrado no banco.');
+      return null;
+    }
+    const result = mutate(fresh);
+    if (typeof result === 'string') {
+      applyLocalService(fresh);
+      alert(result);
+      return null;
+    }
+    const ok = await persistService(result);
+    return ok ? result : null;
   };
 
   const handleGlobalSearch = (query: string) => {
@@ -354,15 +500,82 @@ const App: React.FC = () => {
     delegatedTo?: string
   ) => {
     if (!currentMechanic) return;
-    const existingService = services.find(
-      (s) =>
-        s.plate.toUpperCase() === plate.toUpperCase() &&
-        s.status === ServiceStatus.IN_PROGRESS
-    );
-    if (existingService) {
-      alert(`⚠️ Placa ${plate} já está no pátio!`);
+    // Trava contra clique duplo / envio repetido
+    if (savingEntryRef.current) return;
+    savingEntryRef.current = true;
+    try {
+      await createNewService(
+        os, plate, prefix, clientEmail, brand, model, year, opm, km, defect, section, delegatedTo
+      );
+    } finally {
+      savingEntryRef.current = false;
+    }
+  };
+
+  const createNewService = async (
+    os: string,
+    plate: string,
+    prefix: string,
+    clientEmail: string,
+    brand: string,
+    model: string,
+    year: string,
+    opm: string,
+    km: string,
+    defect: string,
+    section: string,
+    delegatedTo?: string
+  ) => {
+    if (!currentMechanic) return;
+    const plateUp = plate.toUpperCase().trim();
+
+    // Checagem de duplicidade direto no banco (a tela pode estar desatualizada)
+    let samePlate: ServiceRecord[] = [];
+    try {
+      const { data, error } = await supabase
+        .from('services')
+        .select('*')
+        .eq('plate', plateUp);
+      if (error) throw error;
+      samePlate = (data || []) as ServiceRecord[];
+    } catch (e) {
+      console.error(e);
+      alert('Sem conexão com o banco. A entrada NÃO foi registrada. Tente novamente.');
       return;
     }
+    samePlate.forEach(applyLocalService);
+
+    const statusNoPatio = [
+      ServiceStatus.IN_PROGRESS,
+      ServiceStatus.SIGNALING,
+      ServiceStatus.GRAPHICS,
+      ServiceStatus.TIRE_SHOP,
+      ServiceStatus.TECHNICAL,
+      ServiceStatus.HEAVY_MECHANICAL,
+    ];
+    const noPatio = samePlate.find(
+      (s) => isOpenRecord(s) && statusNoPatio.includes(s.status)
+    );
+    if (noPatio) {
+      alert(
+        `⚠️ Placa ${plateUp} já está no pátio (${noPatio.assignedSection || noPatio.status}, entrada ${noPatio.entryDate || ''}).\nNova entrada NÃO registrada.`
+      );
+      setView('DASHBOARD');
+      return;
+    }
+    const pendente = samePlate.find(
+      (s) =>
+        !s.releaseToken &&
+        [ServiceStatus.RESOLVED, ServiceStatus.OUTSOURCED, ServiceStatus.WARRANTY].includes(s.status)
+    );
+    if (
+      pendente &&
+      !confirm(
+        `⚠️ Placa ${plateUp} consta em AGUARDANDO LIBERAÇÃO (${pendente.status}, entrada ${pendente.entryDate || ''}).\n\nO correto é liberar ou reabrir o registro anterior em "Veículos Prontos".\n\nDeseja mesmo assim criar uma NOVA entrada?`
+      )
+    )
+      return;
+
     const entryTimestamp = Date.now();
     const newService: ServiceRecord = {
       id: crypto.randomUUID(),
@@ -377,7 +590,9 @@ const App: React.FC = () => {
       km,
       reportedDefect: defect.toUpperCase(),
       assignedSection: section,
-      status: ServiceStatus.IN_PROGRESS,
+      // Entrada direto para GARANTIA/CONTRATAÇÃO/DESCARGA grava o status
+      // correspondente (antes ficava "em andamento" e sumia de todas as listas)
+      status: ENTRY_SECTION_STATUS[section] || ServiceStatus.IN_PROGRESS,
       globalStartTime: entryTimestamp,
       entryDate: new Date(entryTimestamp).toLocaleString('pt-BR', {
         day: '2-digit',
@@ -406,8 +621,9 @@ const App: React.FC = () => {
       }),
     };
 
-    await persistService(newService);
-    alert(`✅ Viatura ${plate} cadastrada!`);
+    const ok = await persistService(newService);
+    if (!ok) return;
+    alert(`✅ Viatura ${plateUp} cadastrada!`);
     setView('DASHBOARD');
 
     sendToGoogleSheets({
@@ -434,28 +650,37 @@ const App: React.FC = () => {
       return;
     }
     if (currentMechanic) {
-      const activeSessions = {
-        ...(srv.activeWorkSessions || {}),
-        [currentMechanic.id]: Date.now(),
-      };
-      const updatedSrv: ServiceRecord = {
-        ...srv,
-        mechanics: srv.mechanics.includes(currentMechanic.name)
-          ? srv.mechanics
-          : [...srv.mechanics, currentMechanic.name],
-        activeWorkSessions: activeSessions,
-        logs: [
-          ...srv.logs,
-          {
-            mechanicName: currentMechanic.name,
-            description: 'ASSUMIU O SERVIÇO DA VIATURA',
-            remainingTasks: srv.draftRemaining || '',
-            timestamp: Date.now(),
-            durationInSession: 0,
-          },
-        ],
-      };
-      await persistService(updatedSrv);
+      const saved = await updateServiceFresh(serviceId, (fresh) => {
+        if (
+          fresh.releaseToken ||
+          fresh.exitDate ||
+          fresh.status !== ServiceStatus.IN_PROGRESS
+        )
+          return `⚠️ A viatura ${fresh.plate} já foi finalizada, encaminhada ou liberada em outro aparelho (${fresh.status}).\nA tela foi atualizada.`;
+        if (fresh.activeWorkSessions?.[currentMechanic.id]) return fresh;
+        const activeSessions = {
+          ...(fresh.activeWorkSessions || {}),
+          [currentMechanic.id]: Date.now(),
+        };
+        return {
+          ...fresh,
+          mechanics: (fresh.mechanics || []).includes(currentMechanic.name)
+            ? fresh.mechanics
+            : [...(fresh.mechanics || []), currentMechanic.name],
+          activeWorkSessions: activeSessions,
+          logs: [
+            ...(fresh.logs || []),
+            {
+              mechanicName: currentMechanic.name,
+              description: 'ASSUMIU O SERVIÇO DA VIATURA',
+              remainingTasks: fresh.draftRemaining || '',
+              timestamp: Date.now(),
+              durationInSession: 0,
+            },
+          ],
+        };
+      });
+      if (!saved) return;
       setActiveServiceId(serviceId);
       setView('ACTIVE_SERVICE');
     } else {
@@ -471,34 +696,36 @@ const App: React.FC = () => {
     diag: string,
     sessionDuration: number
   ) => {
-    const srv = services.find((s) => s.id === id);
-    if (srv && currentMechanic) {
-      const activeSessions = { ...(srv.activeWorkSessions || {}) };
-      delete activeSessions[currentMechanic.id];
-      const updated: ServiceRecord = {
-        ...srv,
-        draftWorkDone: work,
-        draftDiagnosis: diag,
-        draftRemaining: rem,
-        logs: [
-          ...srv.logs,
-          {
-            mechanicName: currentMechanic.name,
-            description: work,
-            remainingTasks: rem,
-            timestamp: Date.now(),
-            durationInSession: sessionDuration,
+    if (currentMechanic) {
+      const saved = await updateServiceFresh(id, (srv) => {
+        const activeSessions = { ...(srv.activeWorkSessions || {}) };
+        delete activeSessions[currentMechanic.id];
+        return {
+          ...srv,
+          draftWorkDone: work,
+          draftDiagnosis: diag,
+          draftRemaining: rem,
+          logs: [
+            ...(srv.logs || []),
+            {
+              mechanicName: currentMechanic.name,
+              description: work,
+              remainingTasks: rem,
+              timestamp: Date.now(),
+              durationInSession: sessionDuration,
+            },
+          ],
+          individualTimes: {
+            ...(srv.individualTimes || {}),
+            [currentMechanic.id]:
+              ((srv.individualTimes || {})[currentMechanic.id] || 0) +
+              sessionDuration,
           },
-        ],
-        individualTimes: {
-          ...(srv.individualTimes || {}),
-          [currentMechanic.id]:
-            ((srv.individualTimes || {})[currentMechanic.id] || 0) +
-            sessionDuration,
-        },
-        activeWorkSessions: activeSessions,
-      };
-      await persistService(updated);
+          activeWorkSessions: activeSessions,
+        };
+      });
+      // Falhou ao gravar: permanece na tela para não perder o que foi digitado
+      if (!saved) return;
     }
     setActiveServiceId(null);
     setView('DASHBOARD');
@@ -508,38 +735,50 @@ const App: React.FC = () => {
     serviceId: string,
     mechanicId: string
   ) => {
-    const srv = services.find((s) => s.id === serviceId);
-    if (!srv || !srv.activeWorkSessions?.[mechanicId]) return;
-    const sessionDuration = Date.now() - (srv.activeWorkSessions[mechanicId] as number);
     const mechanic = mechanics.find((m) => m.id === mechanicId);
-    const activeSessions = { ...(srv.activeWorkSessions || {}) };
-    delete activeSessions[mechanicId];
-    const updated: ServiceRecord = {
-      ...srv,
-      logs: [
-        ...srv.logs,
-        {
-          mechanicName: mechanic?.name || 'DESCONHECIDO',
-          description: `SESSÃO PAUSADA POR ${currentMechanic?.name}`,
-          remainingTasks: srv.draftRemaining || '',
-          timestamp: Date.now(),
-          durationInSession: sessionDuration,
+    const saved = await updateServiceFresh(serviceId, (srv) => {
+      if (!srv.activeWorkSessions?.[mechanicId])
+        return `${mechanic?.name || 'Mecânico'} já não está trabalhando nesta viatura. A tela foi atualizada.`;
+      const sessionDuration = Date.now() - (srv.activeWorkSessions[mechanicId] as number);
+      const activeSessions = { ...(srv.activeWorkSessions || {}) };
+      delete activeSessions[mechanicId];
+      return {
+        ...srv,
+        logs: [
+          ...(srv.logs || []),
+          {
+            mechanicName: mechanic?.name || 'DESCONHECIDO',
+            description: `SESSÃO PAUSADA POR ${currentMechanic?.name}`,
+            remainingTasks: srv.draftRemaining || '',
+            timestamp: Date.now(),
+            durationInSession: sessionDuration,
+          },
+        ],
+        individualTimes: {
+          ...(srv.individualTimes || {}),
+          [mechanicId]:
+            ((srv.individualTimes || {})[mechanicId] || 0) + sessionDuration,
         },
-      ],
-      individualTimes: {
-        ...(srv.individualTimes || {}),
-        [mechanicId]:
-          ((srv.individualTimes || {})[mechanicId] || 0) + sessionDuration,
-      },
-      activeWorkSessions: activeSessions,
-    };
-    await persistService(updated);
+        activeWorkSessions: activeSessions,
+      };
+    });
     setShowActiveMechanicsModal(null);
-    alert(`Trabalho de ${mechanic?.name} pausado!`);
+    if (saved) alert(`Trabalho de ${mechanic?.name} pausado!`);
   };
 
   const handleEndShift = async () => {
-    const activeServicesList = services.filter(
+    // Lista atual do banco (a tela pode estar desatualizada)
+    let allServices: ServiceRecord[];
+    try {
+      allServices = await fetchAllServices();
+    } catch (e) {
+      console.error(e);
+      alert('Sem conexão com o banco. Expediente NÃO encerrado. Tente novamente.');
+      return;
+    }
+    writeSeqRef.current++;
+    setServices(allServices);
+    const activeServicesList = allServices.filter(
       (s) => s.status === ServiceStatus.IN_PROGRESS
     );
     const totalActiveSessions = activeServicesList.reduce(
@@ -558,38 +797,51 @@ const App: React.FC = () => {
       return;
     setIsLoading(true);
     const now = Date.now();
-    for (const service of activeServicesList) {
+    let falhas = 0;
+    for (const listed of activeServicesList) {
       if (
-        !service.activeWorkSessions ||
-        Object.keys(service.activeWorkSessions).length === 0
+        !listed.activeWorkSessions ||
+        Object.keys(listed.activeWorkSessions).length === 0
       )
         continue;
-      const newLogs = [...service.logs];
-      const newIndividualTimes = { ...(service.individualTimes || {}) };
-      Object.entries(service.activeWorkSessions).forEach(
-        ([mechanicId, startTime]) => {
-          const sessionDuration = now - (startTime as number);
-          const mechanic = mechanics.find((m) => m.id === mechanicId);
-          newIndividualTimes[mechanicId] =
-            (newIndividualTimes[mechanicId] || 0) + sessionDuration;
-          newLogs.push({
-            mechanicName: mechanic?.name || 'DESCONHECIDO',
-            description: `EXPEDIENTE ENCERRADO POR ${currentMechanic?.name}`,
-            remainingTasks: service.draftRemaining || '',
-            timestamp: now,
-            durationInSession: sessionDuration,
-          });
-        }
-      );
-      await persistService({
-        ...service,
-        logs: newLogs,
-        individualTimes: newIndividualTimes,
-        activeWorkSessions: {},
+      const saved = await updateServiceFresh(listed.id, (service) => {
+        if (
+          !service.activeWorkSessions ||
+          Object.keys(service.activeWorkSessions).length === 0
+        )
+          return service;
+        const newLogs = [...(service.logs || [])];
+        const newIndividualTimes = { ...(service.individualTimes || {}) };
+        Object.entries(service.activeWorkSessions).forEach(
+          ([mechanicId, startTime]) => {
+            const sessionDuration = now - (startTime as number);
+            const mechanic = mechanics.find((m) => m.id === mechanicId);
+            newIndividualTimes[mechanicId] =
+              (newIndividualTimes[mechanicId] || 0) + sessionDuration;
+            newLogs.push({
+              mechanicName: mechanic?.name || 'DESCONHECIDO',
+              description: `EXPEDIENTE ENCERRADO POR ${currentMechanic?.name}`,
+              remainingTasks: service.draftRemaining || '',
+              timestamp: now,
+              durationInSession: sessionDuration,
+            });
+          }
+        );
+        return {
+          ...service,
+          logs: newLogs,
+          individualTimes: newIndividualTimes,
+          activeWorkSessions: {},
+        };
       });
+      if (!saved) falhas++;
     }
     setIsLoading(false);
-    alert('✅ Expediente encerrado!');
+    alert(
+      falhas === 0
+        ? '✅ Expediente encerrado!'
+        : `⚠️ Expediente encerrado com ${falhas} falha(s) de gravação. Repita "Encerrar Expediente".`
+    );
   };
 
   const handleSyncDrafts = async (
@@ -598,19 +850,17 @@ const App: React.FC = () => {
     rem: string,
     diag: string
   ) => {
-    const srv = services.find((s) => s.id === id);
-    if (srv) {
+    const saved = await updateServiceFresh(id, (srv) => {
       const previousDiag = srv.draftDiagnosis || '';
       const newDiag = diag ? (previousDiag && previousDiag !== diag ? previousDiag + '\n' + diag : diag) : previousDiag;
-      
-      await persistService({
+      return {
         ...srv,
         draftWorkDone: work,
         draftDiagnosis: newDiag,
         draftRemaining: rem,
-      });
-      alert('Salvo!');
-    }
+      };
+    });
+    if (saved) alert('Salvo!');
   };
 
   const handleFinishService = async (
@@ -622,8 +872,7 @@ const App: React.FC = () => {
     sessionDuration: number,
     usedParts: UsedPart[] = []
   ) => {
-    const srv = services.find((s) => s.id === id);
-    if (srv && currentMechanic) {
+    if (currentMechanic) {
       const exitTimestamp = Date.now();
       const exitDateFormatted = new Date(exitTimestamp).toLocaleString(
         'pt-BR',
@@ -649,41 +898,68 @@ const App: React.FC = () => {
       };
 
       const isResolved = status === ServiceStatus.RESOLVED;
-      const previousDiag = srv.draftDiagnosis || srv.finalDiagnosis || '';
-      const finalDiag = diagnosis ? (previousDiag && previousDiag !== diagnosis ? previousDiag + '\n' + diagnosis : diagnosis) : previousDiag;
-      
-      const updated: ServiceRecord = {
-        ...srv,
-        status,
-        assignedSection: destinationMap[status] || srv.assignedSection,
-        endTime: isResolved ? exitTimestamp : srv.endTime,
-        exitDate: isResolved ? exitDateFormatted : srv.exitDate,
-        readyForClient: false,
-        finalDiagnosis: finalDiag,
-        draftDiagnosis: finalDiag,
-        logs: [
-          ...srv.logs,
-          {
-            mechanicName: currentMechanic.name,
-            description: lastWork,
-            remainingTasks: remaining,
-            timestamp: exitTimestamp,
-            durationInSession: sessionDuration,
-            destination: destinationMap[status],
-          },
-        ],
-        individualTimes: {
+      let jaLiberada = false;
+
+      const updated = await updateServiceFresh(id, (srv) => {
+        const previousDiag = srv.draftDiagnosis || srv.finalDiagnosis || '';
+        const finalDiag = diagnosis ? (previousDiag && previousDiag !== diagnosis ? previousDiag + '\n' + diagnosis : diagnosis) : previousDiag;
+        const newLog = {
+          mechanicName: currentMechanic.name,
+          description: lastWork,
+          remainingTasks: remaining,
+          timestamp: exitTimestamp,
+          durationInSession: sessionDuration,
+          destination: destinationMap[status],
+        };
+        const newTimes = {
           ...(srv.individualTimes || {}),
           [currentMechanic.id]:
             ((srv.individualTimes || {})[currentMechanic.id] || 0) +
             sessionDuration,
-        },
-        activeWorkSessions: {},
-        usedParts: usedParts,
-      };
+        };
 
-      await persistService(updated);
+        // Viatura já liberada pela recepção em outro aparelho: registra o
+        // trabalho e o tempo, mas NÃO desfaz a liberação.
+        if (srv.releaseToken) {
+          jaLiberada = true;
+          return {
+            ...srv,
+            finalDiagnosis: finalDiag,
+            draftDiagnosis: finalDiag,
+            logs: [...(srv.logs || []), { ...newLog, destination: undefined }],
+            individualTimes: newTimes,
+            activeWorkSessions: {},
+            usedParts: usedParts,
+          };
+        }
 
+        return {
+          ...srv,
+          status,
+          assignedSection: destinationMap[status] || srv.assignedSection,
+          endTime: isResolved ? exitTimestamp : srv.endTime,
+          exitDate: isResolved ? exitDateFormatted : srv.exitDate,
+          readyForClient: false,
+          finalDiagnosis: finalDiag,
+          draftDiagnosis: finalDiag,
+          logs: [...(srv.logs || []), newLog],
+          individualTimes: newTimes,
+          activeWorkSessions: {},
+          usedParts: usedParts,
+        };
+      });
+
+      // Falhou ao gravar: permanece na tela para não perder o que foi digitado
+      if (!updated) return;
+      if (jaLiberada) {
+        alert(`A viatura ${updated.plate} já havia sido liberada pela recepção.\nSeu trabalho e tempo foram registrados no histórico.`);
+        setActiveServiceId(null);
+        setView('DASHBOARD');
+        return;
+      }
+
+      const srv = updated;
+      const finalDiag = updated.finalDiagnosis || '';
       const destHistoryText = getDestinationHistoryText(updated.logs);
 
       sendToGoogleSheets({
@@ -717,42 +993,41 @@ const App: React.FC = () => {
     )
       return;
 
-    let lastSection = 'LINHA MECÂNICA';
-    for (let i = srv.logs.length - 1; i >= 0; i--) {
-      const dest = srv.logs[i].destination;
-      if (dest && dest !== 'LIBERADO' && dest !== 'DESCONHECIDO') {
-        lastSection = dest;
-        break;
-      }
-    }
-
     const exitTimestamp = Date.now();
-    const updatedLogs = [
-      ...srv.logs,
-      {
-        mechanicName: currentMechanic?.name || 'RECEPÇÃO',
-        description: 'SERVIÇO REABERTO',
-        remainingTasks: '',
-        timestamp: exitTimestamp,
-        durationInSession: 0,
-        destination: lastSection,
+    const updated = await updateServiceFresh(serviceId, (fresh) => {
+      const freshLogs = fresh.logs || [];
+      let lastSection = 'LINHA MECÂNICA';
+      for (let i = freshLogs.length - 1; i >= 0; i--) {
+        const dest = freshLogs[i].destination;
+        if (dest && dest !== 'LIBERADO' && dest !== 'DESCONHECIDO') {
+          lastSection = dest;
+          break;
+        }
       }
-    ];
+      return {
+        ...fresh,
+        status: ServiceStatus.IN_PROGRESS,
+        assignedSection: lastSection,
+        endTime: null as any,
+        exitDate: '',
+        readyForClient: false,
+        releaseToken: null as any,
+        logs: [
+          ...freshLogs,
+          {
+            mechanicName: currentMechanic?.name || 'RECEPÇÃO',
+            description: 'SERVIÇO REABERTO',
+            remainingTasks: '',
+            timestamp: exitTimestamp,
+            durationInSession: 0,
+            destination: lastSection,
+          },
+        ],
+      };
+    });
+    if (!updated) return;
 
-    const destHistoryText = getDestinationHistoryText(updatedLogs);
-
-    const updated: ServiceRecord = {
-      ...srv,
-      status: ServiceStatus.IN_PROGRESS,
-      assignedSection: lastSection,
-      endTime: null as any,
-      exitDate: '',
-      readyForClient: false,
-      releaseToken: null as any,
-      logs: updatedLogs,
-    };
-
-    await persistService(updated);
+    const destHistoryText = getDestinationHistoryText(updated.logs);
 
     sendToGoogleSheets({
       os: srv.os || '',
@@ -795,44 +1070,50 @@ const App: React.FC = () => {
       }
     );
 
-    const updatedLogs = [
-      ...targetService.logs,
-      {
-        mechanicName: currentMechanic.name,
-        description: 'SAÍDA AUTORIZADA / LIBERADO',
-        remainingTasks: '',
-        timestamp: exitTimestamp,
-        durationInSession: 0,
-        destination: 'LIBERADO',
-      }
-    ];
+    const updated = await updateServiceFresh(idToUse, (fresh) => {
+      if (fresh.releaseToken)
+        return `A viatura ${fresh.plate} já foi liberada em outro aparelho. A tela foi atualizada.`;
+      if (
+        ![ServiceStatus.RESOLVED, ServiceStatus.OUTSOURCED, ServiceStatus.WARRANTY].includes(fresh.status)
+      )
+        return `⚠️ A viatura ${fresh.plate} foi reaberta/alterada em outro aparelho (${fresh.status}). Liberação NÃO realizada. A tela foi atualizada.`;
+      return {
+        ...fresh,
+        status: ServiceStatus.RESOLVED,
+        endTime: exitTimestamp,
+        exitDate: exitDateFormatted,
+        releaseToken: 'LIBERADO_DIRETO',
+        activeWorkSessions: {},
+        logs: [
+          ...(fresh.logs || []),
+          {
+            mechanicName: currentMechanic.name,
+            description: 'SAÍDA AUTORIZADA / LIBERADO',
+            remainingTasks: '',
+            timestamp: exitTimestamp,
+            durationInSession: 0,
+            destination: 'LIBERADO',
+          },
+        ],
+      };
+    });
+    if (!updated) return;
 
-    const destHistoryText = getDestinationHistoryText(updatedLogs);
-
-    const updated: ServiceRecord = {
-      ...targetService,
-      status: ServiceStatus.RESOLVED,
-      endTime: exitTimestamp,
-      exitDate: exitDateFormatted,
-      releaseToken: 'LIBERADO_DIRETO',
-      logs: updatedLogs,
-    };
-
-    await persistService(updated);
+    const destHistoryText = getDestinationHistoryText(updated.logs);
 
     sendToGoogleSheets({
-      os: targetService.os || '',
-      plate: targetService.plate,
-      prefix: targetService.prefix,
-      year: targetService.year,
-      brand: targetService.brand,
-      model: targetService.model,
-      opm: targetService.opm,
-      entryDate: new Date(targetService.globalStartTime).toLocaleDateString('pt-BR'),
+      os: updated.os || '',
+      plate: updated.plate,
+      prefix: updated.prefix,
+      year: updated.year,
+      brand: updated.brand,
+      model: updated.model,
+      opm: updated.opm,
+      entryDate: new Date(updated.globalStartTime).toLocaleDateString('pt-BR'),
       exitDate: new Date().toLocaleDateString('pt-BR'),
       destination: destHistoryText,
-      km: targetService.km,
-      problem: targetService.finalDiagnosis || targetService.draftDiagnosis || '',
+      km: updated.km,
+      problem: updated.finalDiagnosis || updated.draftDiagnosis || '',
     }).catch((err) => console.error('Erro Planilha Saída Direta:', err));
 
     alert('✅ SAÍDA LIBERADA COM SUCESSO!');
@@ -852,14 +1133,36 @@ const App: React.FC = () => {
       minute: '2-digit',
     });
 
-    const updatedList: ServiceRecord[] = [];
+    // Versão atual do banco de cada viatura selecionada
+    let freshList: ServiceRecord[];
+    try {
+      const { data, error } = await supabase
+        .from('services')
+        .select('*')
+        .in('id', serviceIds);
+      if (error) throw error;
+      freshList = (data || []) as ServiceRecord[];
+    } catch (e) {
+      console.error(e);
+      alert('Sem conexão com o banco. Nenhuma viatura foi liberada. Tente novamente.');
+      return;
+    }
 
-    for (const id of serviceIds) {
-      const srv = services.find((s) => s.id === id);
-      if (!srv) continue;
+    const updatedList: ServiceRecord[] = [];
+    const sheetRows: Parameters<typeof sendToGoogleSheets>[0][] = [];
+    let ignoradas = 0;
+
+    for (const srv of freshList) {
+      if (
+        srv.releaseToken ||
+        ![ServiceStatus.RESOLVED, ServiceStatus.OUTSOURCED, ServiceStatus.WARRANTY].includes(srv.status)
+      ) {
+        ignoradas++;
+        continue;
+      }
 
       const updatedLogs = [
-        ...srv.logs,
+        ...(srv.logs || []),
         {
           mechanicName: currentMechanic.name,
           description: 'SAÍDA AUTORIZADA EM LOTE (BULK)',
@@ -878,13 +1181,13 @@ const App: React.FC = () => {
         endTime: exitTimestamp,
         exitDate: exitDateFormatted,
         releaseToken: 'LIBERADO_DIRETO',
+        activeWorkSessions: {},
         logs: updatedLogs,
       };
 
       updatedList.push(updated);
 
-      // Sincronizar planilha em background sem travar
-      sendToGoogleSheets({
+      sheetRows.push({
         os: srv.os || '',
         plate: srv.plate,
         prefix: srv.prefix,
@@ -897,23 +1200,41 @@ const App: React.FC = () => {
         destination: destHistoryText,
         km: srv.km,
         problem: srv.finalDiagnosis || srv.draftDiagnosis || '',
-      }).catch((err) => console.error('Erro Planilha Bulk:', err));
+      });
+    }
+
+    if (updatedList.length === 0) {
+      alert('Nenhuma viatura pendente para liberar (já liberadas ou alteradas em outro aparelho).');
+      return;
     }
 
     try {
       const { error } = await supabase.from('services').upsert(updatedList);
       if (error) {
         console.error('Erro técnico no Supabase bulk:', error);
-        alert(`ERRO AO SALVAR NO BANCO: ${error.message}`);
+        alert(`ERRO AO SALVAR NO BANCO: ${error.message}\nNenhuma viatura foi liberada.`);
         return;
       }
 
+      writeSeqRef.current++;
       setServices((prev) => {
-        const mapUpdated = new Map(updatedList.map((item) => [item.id, item]));
+        const mapUpdated = new Map(
+          [...freshList, ...updatedList].map((item) => [item.id, item])
+        );
         return prev.map((item) => mapUpdated.get(item.id) || item);
       });
 
-      alert(`✅ ${updatedList.length} VIATURAS LIBERADAS COM SUCESSO!`);
+      // Planilha só depois de gravado no banco (em background, sem travar)
+      sheetRows.forEach((row) =>
+        sendToGoogleSheets(row).catch((err) =>
+          console.error('Erro Planilha Bulk:', err)
+        )
+      );
+
+      alert(
+        `✅ ${updatedList.length} VIATURAS LIBERADAS COM SUCESSO!` +
+          (ignoradas > 0 ? `\n(${ignoradas} já estavam liberadas/alteradas e foram ignoradas)` : '')
+      );
       setView('DASHBOARD');
     } catch (e) {
       console.error(e);

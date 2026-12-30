@@ -21,7 +21,7 @@ interface NewServiceFormProps {
     defect: string,
     section: string,
     delegatedTo?: string
-  ) => void;
+  ) => void | Promise<void>;
 }
 
 export const NewServiceForm: React.FC<NewServiceFormProps> = ({
@@ -44,6 +44,7 @@ export const NewServiceForm: React.FC<NewServiceFormProps> = ({
   const [defect, setDefect] = useState('');
   const [delegateTo, setDelegateTo] = useState<string>('');
   const [section, setSection] = useState<string>('LINHA MECÂNICA');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const sectionOptions = [
     {
@@ -137,7 +138,8 @@ export const NewServiceForm: React.FC<NewServiceFormProps> = ({
     }
   }, [p, allServices, vehicles]);
 
-  const handleStart = () => {
+  const handleStart = async () => {
+    if (isSubmitting) return;
     if (!os?.trim()) {
       alert('OS é obrigatória!');
       return;
@@ -150,7 +152,9 @@ export const NewServiceForm: React.FC<NewServiceFormProps> = ({
       alert('Defeito informado é obrigatório!');
       return;
     }
-    onStart(
+    setIsSubmitting(true);
+    try {
+      await onStart(
       os,
       p,
       prefix,
@@ -163,7 +167,10 @@ export const NewServiceForm: React.FC<NewServiceFormProps> = ({
       defect,
       section,
       delegateTo || undefined
-    );
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -321,10 +328,14 @@ export const NewServiceForm: React.FC<NewServiceFormProps> = ({
       </div>
       <button
         onClick={handleStart}
-        disabled={p.length < 7 || !km || !os || !defect}
+        disabled={isSubmitting || p.length < 7 || !km || !os || !defect}
         className="w-full py-6 bg-white text-black font-black uppercase tracking-widest shadow-xl rounded-lg disabled:opacity-30 active:scale-95 transition-all"
       >
-        {isSergeant && delegateTo ? 'Delegar Viatura' : 'Autorizar Entrada'}
+        {isSubmitting
+          ? 'Salvando...'
+          : isSergeant && delegateTo
+          ? 'Delegar Viatura'
+          : 'Autorizar Entrada'}
       </button>
     </div>
   );

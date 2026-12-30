@@ -1,0 +1,2551 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <script>
+        // Sistema de Bloqueio do Dashboard
+        (function() {
+            const senha = prompt("Acesso Restrito - Gestão Inteligente de Frota CMM\n\nDigite a senha de administrador:");
+            if (!senha || btoa(senha) !== "Y21tMjAyNg==") {
+                alert("Acesso Negado!");
+                window.location.href = "about:blank";
+                throw new Error("Acesso não autorizado.");
+            }
+        })();
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CMM - Gestão Inteligente de Frota</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+    <style>
+        /* Marcador visual para viaturas com anotações */
+        .note-icon { 
+            font-size: 1rem; 
+            margin-left: 8px; 
+            cursor: help; 
+            filter: drop-shadow(0px 0px 4px #ff8c00);
+        }
+        *{margin:0;padding:0;box-sizing:border-box}
+        body{font-family:'Inter',sans-serif;background:#050505;color:#f0f0f0;min-height:100vh;padding-bottom:50px}
+        
+        header{background:#121212;border-bottom:1px solid #00ff9030;padding:20px 24px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100}
+        .header-title{font-size:1.1rem;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#fff}
+
+        /* ESTILO DO BOTÃO DO EXCEL NO CABEÇALHO */
+        .excel-btn {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: #107c41; /* Verde clássico do Excel/Sheets */
+            color: #fff;
+            text-decoration: none;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            letter-spacing: 1px;
+            border: 1px solid #1f9e55;
+            transition: all 0.2s ease-in-out;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+        }
+        
+        .excel-btn:hover {
+            background: #1f9e55;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 10px rgba(16, 124, 65, 0.4);
+        }
+
+        .excel-btn svg {
+            width: 18px;
+            height: 18px;
+            fill: currentColor;
+        }
+
+        /* ESTILO DOS BOTÕES DE NAVEGAÇÃO EXTRA (PORTAL CMM) */
+        .nav-btn {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #fff;
+            text-decoration: none;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            border: 1px solid transparent;
+            transition: all 0.2s ease-in-out;
+        }
+
+        .nav-btn svg { width: 16px; height: 16px; fill: currentColor; }
+
+        /* Cores de cada botão inspiradas nos sistemas originais */
+        .btn-manutencao { background: #2a2a2a; border-color: #555; }
+        .btn-manutencao:hover { background: #444; border-color: #777; transform: translateY(-2px); }
+
+        .btn-almox { background: #ff8c0020; border-color: #ff8c00; color: #ff8c00; }
+        .btn-almox:hover { background: #ff8c00; color: #000; transform: translateY(-2px); box-shadow: 0 4px 10px rgba(255,140,0,0.3); }
+
+        .btn-painel { background: #00ff9020; border-color: #00ff90; color: #00ff90; }
+        .btn-painel:hover { background: #00ff90; color: #000; transform: translateY(-2px); box-shadow: 0 4px 10px rgba(0,255,144,0.3); }
+
+        .btn-cade { background: #00aaff20; border-color: #00aaff; color: #00aaff; }
+        .btn-busca { background: #ff3cac20; border-color: #ff3cac; color: #ff3cac; cursor: pointer; }
+        .btn-busca:hover { background: #ff3cac; color: #000; transform: translateY(-2px); box-shadow: 0 4px 10px rgba(255,60,172,0.3); }
+        
+        main{padding:24px;max-width:1400px;margin:0 auto}
+        
+        .section-label{font-size:0.85rem;letter-spacing:2px;color:#fff;text-transform:uppercase;margin:30px 0 15px;font-weight:600;border-left:4px solid #00ff90;padding-left:10px}
+        
+        /* GRID DE INDICADORES COM MENUS SUSPENSOS */
+        .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:20px;margin-bottom:20px}
+        .kpi-card{background:#161616;border:1px solid #333;border-radius:12px;padding:24px;position:relative;box-shadow: 0 4px 15px rgba(0,0,0,0.5);cursor:pointer;transition:border-color 0.2s}
+        .kpi-card:hover{border-color:#00ff90}
+        .kpi-card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;background:var(--accent,#00ff90)}
+        .kpi-label{font-size:0.85rem;color:#ddd;text-transform:uppercase;margin-bottom:12px;font-weight:500;letter-spacing:1px}
+        .kpi-value{font-size:2.5rem;font-weight:700;color:#fff;margin-bottom:5px}
+        .kpi-sub{font-size:0.75rem;color:#aaa;margin-top:5px}
+
+        /* LISTA SUSPENSA (DROPDOWN) */
+        .dropdown-list{display:none;background:#222;margin-top:15px;border-radius:8px;padding:10px;font-size:0.85rem;max-height:180px;overflow-y:auto;border:1px solid #444;box-shadow:inset 0 0 10px rgba(0,0,0,0.5)}
+        .dropdown-item{display:flex;justify-content:space-between;padding:8px 5px;border-bottom:1px solid #333}
+        .dropdown-item:last-child{border-bottom:none}
+
+        /* GRÁFICOS */
+        .charts-grid{display:grid;grid-template-columns:repeat(auto-fit, minmax(320px, 1fr));gap:20px}
+        .chart-card{background:#161616;border:1px solid #333;border-radius:12px;padding:24px;transition: transform 0.2s}
+        .card-title{font-size:0.95rem;font-weight:600;color:#fff;margin-bottom:20px;display:block;letter-spacing:1px}
+
+        /* TABELA E BUSCA */
+        /* NOVO: TÍTULO GIGANTE METÁLICO PARA AS MARCAS */
+        /* NOVO: TÍTULO GIGANTE METÁLICO COM BORDA BRANCA TRANSLÚCIDA */
+        .brand-title-huge {
+            font-family: 'Times New Roman', Times, serif;
+            font-size: 3.5rem; /* Letra gigante */
+            font-weight: bold;
+            text-transform: uppercase;
+            text-align: center;
+            margin: 20px 0 30px 0;
+            
+            /* Efeito prateado/metálico: */
+            background: linear-gradient(to bottom, #ffffff 0%, #b5b5b5 50%, #e0e0e0 51%, #f4f4f4 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+            letter-spacing: 4px;
+            
+            /* O CHARME: Borda fina branca com opacidade */
+            -webkit-text-stroke: 1px rgba(255, 255, 255, 0.4);
+        }
+        .table-card{background:#161616;border:1px solid #333;border-radius:12px;padding:24px;margin-top:10px}
+        #searchInput{width:100%;padding:15px;margin-bottom:20px;background:#222;border:1px solid #444;color:#fff;border-radius:8px;outline:none;font-size:1rem}
+        #searchInput:focus{border-color:#00ff90;box-shadow:0 0 10px rgba(0,255,144,0.2)}
+        
+        /* NOVO: Caixa com rolagem (scroll) para segurar 50 viaturas */
+        .table-wrapper {max-height: 500px; overflow-y: auto; border: 1px solid #222; border-radius: 8px;}
+        
+        table{width:100%;border-collapse:collapse;font-size:0.9rem}
+        
+        /* NOVO: Fixa o cabeçalho no topo durante a rolagem */
+        thead th {position: sticky; top: 0; background: #161616; z-index: 10;}
+        
+        th{padding:15px;text-align:left;font-size:0.8rem;color:#fff;text-transform:uppercase;border-bottom:2px solid #333;letter-spacing:1px}
+        td{padding:15px;border-bottom:1px solid #222;color:#ccc;cursor:pointer}
+        tr:hover td{background:#ffffff08;color:#fff}
+        .badge{padding:4px 10px;border-radius:6px;font-size:0.7rem;font-weight:700;letter-spacing:0.5px}
+        .badge-green{background:#00ff9020;color:#00ff90;border:1px solid #00ff9050}
+        .badge-orange{background:#ff8c0020;color:#ff8c00;border:1px solid #ff8c0050}
+
+        /* MODAL DE DETALHES */
+        #detailsModal{display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:95%;max-width:550px;background:#1a1a1a;border:2px solid #00ff90;border-radius:16px;z-index:1000;padding:30px;box-shadow:0 0 60px rgba(0,0,0,0.9);max-height:90vh;overflow-y:auto}
+        #modalOverlay{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:999}
+        .modal-header{display:flex;justify-content:space-between;margin-bottom:25px;border-bottom:1px solid #333;padding-bottom:15px}
+        .detail-item{margin-bottom:15px;font-size:0.95rem; border-bottom: 1px solid #222; padding-bottom: 8px}
+        .detail-label{color:#00ff90;text-transform:uppercase;font-size:0.7rem;display:block;margin-bottom:4px;font-weight:600}
+        .history-selector{display:flex;gap:10px;margin-bottom:20px;overflow-x:auto;padding-bottom:10px;border-bottom:1px solid #333}
+        .history-btn{background:#333;color:#fff;padding:8px 12px;border-radius:6px;cursor:pointer;font-size:0.75rem;white-space:nowrap;border:1px solid transparent}
+        .history-btn.active{background:#00ff9020;border-color:#00ff90;color:#00ff90}
+        
+        #loader{display:flex;align-items:center;justify-content:center;height:80vh;color:#00ff90;font-weight:bold;letter-spacing:2px}
+
+        /* ESTILOS PARA O GERADOR DE NOTIFICAÇÕES CMM */
+        .btn-notificacao { background: #ffdd0020; border-color: #ffdd00; color: #ffdd00; cursor: pointer; }
+        .btn-notificacao:hover { background: #ffdd00; color: #000; transform: translateY(-2px); box-shadow: 0 4px 10px rgba(255,221,0,0.3); }
+        .form-group { margin-bottom: 12px; text-align: left; }
+        .form-group label { display: block; font-size: 0.75rem; color: #ffdd00; font-weight: bold; text-transform: uppercase; margin-bottom: 4px; }
+        .form-group input, .form-group select, .form-group textarea { width: 100%; padding: 10px; background: #222; border: 1px solid #444; color: #fff; border-radius: 6px; outline: none; font-size: 0.9rem; font-family: 'Inter', sans-serif; }
+        .form-group input:focus, .form-group select:focus, .form-group textarea:focus { border-color: #ffdd00; }
+        .dinamico-row { display: flex; gap: 8px; margin-bottom: 6px; }
+        .btn-menor { background: #333; color: #fff; border: 1px solid #555; border-radius: 4px; padding: 4px 10px; cursor: pointer; font-size: 0.8rem; font-weight: bold; }
+        .btn-menor:hover { background: #444; border-color: #ffdd00; }
+
+        /* ESTILOS PARA O DETALHAMENTO DE DIAS EM SUB-DASHBOARDS */
+        .bracket-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 14px;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid #444;
+            color: #fff;
+            transition: transform 0.2s;
+        }
+        .bracket-badge:hover {
+            transform: translateY(-2px);
+        }
+        .bracket-badge strong {
+            font-weight: 700;
+        }
+
+        /* SUPORTE PARA IMPRESSÃO / PDF */
+        .print-only {
+            display: none !important;
+        }
+
+        @media print {
+            header, #top-nav-buttons, button, .excel-btn, .nav-btn, #filterIndicator {
+                display: none !important;
+            }
+            body {
+                background: #050505 !important;
+                color: #f0f0f0 !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                padding: 20px !important;
+            }
+            main {
+                max-width: 100% !important;
+                padding: 0 !important;
+            }
+            .table-card, .chart-card {
+                background: #161616 !important;
+                border: 1px solid #333 !important;
+                page-break-inside: avoid !important;
+            }
+            .table-wrapper {
+                max-height: none !important;
+                overflow-y: visible !important;
+                border: none !important;
+            }
+            .print-only {
+                display: block !important;
+            }
+            .print-summary-box {
+                margin-top: 15px;
+                padding: 15px;
+                background: #222 !important;
+                border-left: 4px solid #00aaff !important;
+                border-radius: 4px;
+                font-size: 0.9rem;
+                color: #ddd;
+                line-height: 1.4;
+                page-break-inside: avoid !important;
+            }
+            .signature-block {
+                margin-top: 50px;
+                text-align: right;
+                page-break-inside: avoid !important;
+            }
+            .signature-box {
+                height: 70px;
+                margin-bottom: 10px;
+                border: 1px dashed #555 !important;
+                border-radius: 6px;
+                width: 300px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                color: #888;
+                font-size: 0.8rem;
+                float: right;
+            }
+        }
+        
+        /* ESTILO DAS TOOLTIPS EXPLICATIVAS */
+        .tooltip-container {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            cursor: help;
+            margin-left: 6px;
+            vertical-align: middle;
+        }
+        .tooltip-icon {
+            color: #00ff90;
+            background: rgba(0, 255, 144, 0.1);
+            border: 1px solid rgba(0, 255, 144, 0.3);
+            border-radius: 50%;
+            width: 16px;
+            height: 16px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.7rem;
+            font-weight: bold;
+            transition: all 0.2s ease;
+        }
+        .tooltip-container:hover .tooltip-icon {
+            background: #00ff90;
+            color: #000;
+            box-shadow: 0 0 8px rgba(0, 255, 144, 0.6);
+        }
+        .tooltip-text {
+            visibility: hidden;
+            width: 250px;
+            background-color: #161616;
+            color: #f0f0f0;
+            text-align: left;
+            border: 1px solid #333;
+            border-top: 2px solid #00ff90;
+            border-radius: 8px;
+            padding: 10px 14px;
+            position: absolute;
+            z-index: 200;
+            bottom: 125%;
+            left: 50%;
+            transform: translateX(-50%);
+            opacity: 0;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+            font-size: 0.75rem;
+            line-height: 1.4;
+            pointer-events: none;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.8);
+            font-weight: normal;
+            text-transform: none;
+            letter-spacing: normal;
+        }
+        .tooltip-text strong {
+            color: #00ff90;
+            display: block;
+            margin-bottom: 4px;
+        }
+        .tooltip-container:hover .tooltip-text {
+            visibility: visible;
+            opacity: 1;
+            transform: translateX(-50%) translateY(-2px);
+        }
+    </style>
+<base target="_blank">
+</head>
+<body>
+
+<header style="display: flex; flex-direction: column; align-items: stretch; gap: 15px;">
+    <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+        <div class="header-title" style="margin-top: 10px;">CMM — Gestão Inteligente de Garantias</div>
+        
+        <div style="display: flex; flex-direction: column; gap: 8px; align-items: flex-end;">
+            <div style="display: flex; gap: 10px; align-items: center;">
+                <div id="filterIndicator" style="display:none;background:#ff8c00;color:#000;padding:8px 16px;border-radius:20px;font-size:.75rem;font-weight:bold;cursor:pointer;box-shadow: 0 0 15px rgba(255,140,0,0.4)">
+                    LIMPAR FILTRO GRÁFICO ✕
+                </div>
+                <a href="https://docs.google.com/spreadsheets/d/1r53K1aiaV1ShKcxatov1R3Mu_LfS1tWbtWvCS5NPCDY/edit?usp=sharing" target="_blank" class="excel-btn" title="Abrir Planilha Fonte">
+                    <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-9 14H6v-2h4v2zm0-4H6v-2h4v2zm0-4H6V7h4v2zm7 8h-5v-2h5v2zm0-4h-5v-2h5v2zm0-4h-5V7h5v2z"/></svg>
+                    PLANILHA BASE
+                </a>
+            </div>
+            
+            <button onclick="abrirBuscaDados()" class="nav-btn btn-busca" style="width: 154px; justify-content: center;">
+                <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+                BUSCA DADOS
+            </button>
+        </div>
+    </div>
+
+    <div id="top-nav-buttons" style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+        <a href="user_garantia.html" target="_blank" class="nav-btn" style="background: rgba(0, 255, 144, 0.1); border-color: var(--accent-green); color: var(--accent-green);">
+            <svg viewBox="0 0 24 24" style="width: 16px; height: 16px; fill: currentColor;"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+            PORTAL DO PREENCHEDOR
+        </a>
+        <a href="https://cmmlinhamecanicaapp.netlify.app/" target="_blank" class="nav-btn btn-manutencao">
+            <svg viewBox="0 0 24 24"><path d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.06-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.73,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.06,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.43-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.49-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/></svg>
+            MANUTENÇÃO DE FROTA
+        </a>
+        <a href="https://cmmalmox.netlify.app/" target="_blank" class="nav-btn btn-almox">
+            <svg viewBox="0 0 24 24"><path d="M20 6h-4V4c0-1.11-.89-2-2-2h-4c-1.11 0-2 .89-2 2v2H4c-1.11 0-1.99.89-1.99 2L2 19c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-6 0h-4V4h4v2z"/></svg>
+            ALMOX
+        </a>
+        <a href="https://docs.google.com/spreadsheets/d/1TWXs6cXo0rqMnqHXOJa8UyIxcfV8M8gBo32fgkQO-UU/edit?usp=sharing" target="_blank" class="nav-btn btn-painel">
+            <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-2 14H7v-2h10v2zm0-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
+            PAINEL DE BORDO CMM
+        </a>
+        <a href="#" onclick="alert('Sistema Cadê o Carro? em breve será vinculado!'); return false;" class="nav-btn btn-cade">
+            <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z M12 10h-2v2H9v-2H7V9h2V7h1v2h2v1z"/></svg>
+            CADÊ O CARRO?
+        </a>
+        <button onclick="abrirProvidenciasGeral()" class="nav-btn" style="background: rgba(255, 85, 0, 0.15); border-color: #ff5500; color: #ff5500; cursor: pointer;">
+            <svg viewBox="0 0 24 24" style="width: 16px; height: 16px; fill: currentColor;"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
+            PROVIDÊNCIAS ADM
+        </button>
+    </div>
+</header>
+
+<main>
+    <div id="loader">CARREGANDO SISTEMA CMM...</div>
+
+    <div id="dashboard" style="display:none">
+        <!-- SEÇÃO DE RESUMO DE PROVIDÊNCIAS GERAIS (SEMPRE VISÍVEL) -->
+        <div id="providencias-gerais-section" style="background:#161616; border:1px solid #ff5500; border-radius:12px; padding:20px; margin-bottom:20px; box-shadow: 0 4px 15px rgba(0,0,0,0.5);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; border-bottom:1px solid #333; padding-bottom:8px;">
+                <span class="card-title" style="margin-bottom:0; color:#ff5500; font-weight:bold; letter-spacing:1px;">📝 DOCUMENTOS ELABORADOS</span>
+            </div>
+            <div class="kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 15px;">
+                <div class="kpi-card" style="--accent:#ff5500" onclick="abrirProvidenciasViewFromResumo('NOTIFIC')">
+                    <div class="kpi-label">NOTIFICAÇÕES</div>
+                    <div class="kpi-value" id="resumo-total-notificacoes">0</div>
+                    <div class="kpi-sub">Ver lista detalhada ➔</div>
+                </div>
+                <div class="kpi-card" style="--accent:#00aaff" onclick="abrirProvidenciasViewFromResumo('OFIC')">
+                    <div class="kpi-label">OFÍCIOS</div>
+                    <div class="kpi-value" id="resumo-total-oficios">0</div>
+                    <div class="kpi-sub">Ver lista detalhada ➔</div>
+                </div>
+                <div class="kpi-card" style="--accent:#00ff90" onclick="abrirProvidenciasViewFromResumo('MSG')">
+                    <div class="kpi-label">MENSAGENS NUMERADAS</div>
+                    <div class="kpi-value" id="resumo-total-mensagens">0</div>
+                    <div class="kpi-sub">Ver lista detalhada ➔</div>
+                </div>
+                <div class="kpi-card" style="--accent:#ffdd00" onclick="abrirProvidenciasViewFromResumo('RELATORIO')">
+                    <div class="kpi-label">RELATÓRIOS</div>
+                    <div class="kpi-value" id="resumo-total-relatorios">0</div>
+                    <div class="kpi-sub">Ver lista detalhada ➔</div>
+                </div>
+                <div class="kpi-card" style="--accent:#da70d6" onclick="abrirProvidenciasViewFromResumo('ATA')">
+                    <div class="kpi-label">ATAS DE REUNIÃO</div>
+                    <div class="kpi-value" id="resumo-total-atas">0</div>
+                    <div class="kpi-sub">Ver lista detalhada ➔</div>
+                </div>
+            </div>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; margin: 30px 0 15px;">
+    <div class="section-label" style="margin: 0; border-left: 4px solid #00ff90; padding-left: 10px;">▸ INDICADORES GERAIS (Clique no card para abrir lista)</div>
+    <a href="https://drive.google.com/drive/folders/1XCuR_KFL9xGySxF4pOxlGgVGeOwSwWaK?usp=sharing" target="_blank" class="nav-btn btn-notificacao" style="font-size: 0.75rem; padding: 6px 12px; text-decoration: none;">
+        📁 PASTA DRIVE
+    </a>
+</div>
+        
+        <div class="kpi-grid" id="main-kpis"></div>
+
+        <div class="section-label">▸ MONITORAMENTO POR MARCA (Clique no card para abrir lista)</div>
+        <div class="kpi-grid" id="brand-kpis"></div>
+
+        <div class="section-label">▸ ANÁLISE CATEGORIZADA (Clique nas barras para filtrar a tabela)</div>
+        <div class="charts-grid">
+            <div class="chart-card"><span class="card-title">Distribuição por Marcas</span><canvas id="chartDoughnut"></canvas></div>
+            <div class="chart-card"><span class="card-title">Categorias de Defeitos</span><canvas id="chartDefect"></canvas></div>
+            <div class="chart-card"><span class="card-title">Ranking por Unidades</span><canvas id="chartBar"></canvas></div>
+        </div>
+
+        <div class="section-label">▸ REGISTROS DA FROTA (Clique na linha para detalhes)</div>
+        <div class="table-card">
+            <input type="text" id="searchInput" placeholder="Pesquisar por placa, unidade, modelo...">
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr>
+                            <th onclick="sortTable('data', 'main')" style="cursor:pointer" title="Clique para ordenar">Data <span id="sort-main-data"></span></th>
+                            <th onclick="sortTable('unidade', 'main')" style="cursor:pointer" title="Clique para ordenar">Unidade <span id="sort-main-unidade"></span></th>
+                            <th onclick="sortTable('placa', 'main')" style="cursor:pointer" title="Clique para ordenar">Placa <span id="sort-main-placa"></span></th>
+                            <th onclick="sortTable('marca', 'main')" style="cursor:pointer" title="Clique para ordenar">Marca <span id="sort-main-marca"></span></th>
+                            <th onclick="sortTable('modelo', 'main')" style="cursor:pointer" title="Clique para ordenar">Modelo <span id="sort-main-modelo"></span></th>
+                            <th onclick="sortTable('dias', 'main')" style="cursor:pointer" title="Clique para ordenar">Dias <span id="sort-main-dias"></span></th>
+                            <th onclick="sortTable('situacao', 'main')" style="cursor:pointer" title="Clique para ordenar">Situação <span id="sort-main-situacao"></span></th>
+                        </tr>
+                    </thead>
+                    <tbody id="table-body"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div id="critico-dashboard" style="display:none">
+        <div style="display: flex; gap: 10px; margin-bottom: 20px;">
+            <button onclick="closeCriticoView()" style="background:#222;color:#fff;border:1px solid #ff4d6d;padding:10px 20px;border-radius:8px;cursor:pointer;font-weight:bold;letter-spacing:1px;transition:0.3s">
+                ← VOLTAR AO PAINEL GERAL
+            </button>
+            <button onclick="gerarRelatorioPDF('critico')" style="background:#222;color:#fff;border:1px solid #ff4d6d;padding:10px 20px;border-radius:8px;cursor:pointer;font-weight:bold;letter-spacing:1px;transition:0.3s;display:flex;align-items:center;gap:8px;">
+                <svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor;"><path d="M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z"/></svg>
+                IMPRIMIR
+            </button>
+        </div>
+        
+        <div class="brand-title-huge" style="-webkit-text-stroke: 1px rgba(255, 77, 109, 0.4);">🚨 CASOS CRÍTICOS</div>
+        
+        <div class="table-card" style="margin-bottom: 20px;">
+            <canvas id="criticoMonthlyChart" height="80"></canvas>
+            <div id="critico-chart-print-summary" class="print-only print-summary-box"></div>
+        </div>
+
+        <div class="kpi-grid" id="critico-sub-kpis"></div>
+
+        <div class="table-card" id="critico-days-panel" style="margin-bottom: 20px;">
+            <span class="card-title">Distribuição de Baixas por Tempo de Parada</span>
+            <div id="critico-day-groupings" style="display: flex; flex-wrap: wrap; gap: 10px;"></div>
+        </div>
+
+        <div class="section-label" style="color:#ff4d6d; border-left-color:#ff4d6d">▸ VTRs COM PROBLEMAS GRAVES (TODAS AS MARCAS)</div>
+        
+        <div class="table-card">
+            <div class="table-wrapper" style="max-height: 75vh;"> 
+                <table>
+                    <thead>
+                        <tr>
+                            <th onclick="sortTable('data', 'critico')" style="cursor:pointer">Data <span id="sort-critico-data"></span></th>
+                            <th onclick="sortTable('unidade', 'critico')" style="cursor:pointer">Unidade <span id="sort-critico-unidade"></span></th>
+                            <th onclick="sortTable('placa', 'critico')" style="cursor:pointer">Placa <span id="sort-critico-placa"></span></th>
+                            <th onclick="sortTable('marca', 'critico')" style="cursor:pointer">Marca <span id="sort-critico-marca"></span></th>
+                            <th onclick="sortTable('modelo', 'critico')" style="cursor:pointer">Modelo <span id="sort-critico-modelo"></span></th>
+                            <th onclick="sortTable('dias', 'critico')" style="cursor:pointer">Dias <span id="sort-critico-dias"></span></th>
+                            <th onclick="sortTable('situacao', 'critico')" style="cursor:pointer">Situação <span id="sort-critico-situacao"></span></th>
+                        </tr>
+                    </thead>
+                    <tbody id="critico-table-body"></tbody>
+                </table>
+            </div>
+            <div id="critico-table-print-summary" class="print-only print-summary-box"></div>
+        </div>
+
+        <div id="critico-print-footer" class="print-only signature-block"></div>
+    </div>
+    <div id="brand-dashboard" style="display:none">
+        <div style="display: flex; gap: 10px; margin-bottom: 20px;">
+            <button onclick="closeBrandView()" style="background:#222;color:#fff;border:1px solid #00ff90;padding:10px 20px;border-radius:8px;cursor:pointer;font-weight:bold;letter-spacing:1px;transition:0.3s">
+                ← VOLTAR AO PAINEL GERAL
+            </button>
+            <button onclick="gerarRelatorioPDF('brand')" style="background:#222;color:#fff;border:1px solid #00ff90;padding:10px 20px;border-radius:8px;cursor:pointer;font-weight:bold;letter-spacing:1px;transition:0.3s;display:flex;align-items:center;gap:8px;">
+                <svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor;"><path d="M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z"/></svg>
+                IMPRIMIR
+            </button>
+            <button onclick="abrirProvidenciasMarca()" style="background:#222;color:#ff5500;border:1px solid #ff5500;padding:10px 20px;border-radius:8px;cursor:pointer;font-weight:bold;letter-spacing:1px;transition:0.3s;display:flex;align-items:center;gap:8px;">
+                <svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor;"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
+                PROVIDÊNCIAS ADM
+            </button>
+        </div>
+        
+        <div id="brand-main-title" class="brand-title-huge">MARCA</div>
+        
+        <div class="table-card" style="margin-bottom: 20px;">
+            <canvas id="brandMonthlyChart" height="80"></canvas>
+            <div id="brand-chart-print-summary" class="print-only print-summary-box"></div>
+        </div>
+
+        <div class="kpi-grid" id="brand-sub-kpis"></div>
+
+        <div class="table-card" id="brand-days-panel" style="margin-bottom: 20px;">
+            <span class="card-title">Distribuição de Baixas por Tempo de Parada</span>
+            <div id="brand-day-groupings" style="display: flex; flex-wrap: wrap; gap: 10px;"></div>
+        </div>
+
+        <div class="section-label" id="brand-subtitle" style="color:#00aaff; border-left-color:#00aaff">▸ VISÃO COMPLETA DA MARCA</div>
+        
+        <div class="table-card">
+            <div class="table-wrapper" style="max-height: 75vh;"> 
+                <table>
+                    <thead>
+                        <tr>
+                            <th onclick="sortTable('data', 'brand')" style="cursor:pointer" title="Clique para ordenar">Data <span id="sort-brand-data"></span></th>
+                            <th onclick="sortTable('unidade', 'brand')" style="cursor:pointer" title="Clique para ordenar">Unidade <span id="sort-brand-unidade"></span></th>
+                            <th onclick="sortTable('placa', 'brand')" style="cursor:pointer" title="Clique para ordenar">Placa <span id="sort-brand-placa"></span></th>
+                            <th onclick="sortTable('marca', 'brand')" style="cursor:pointer" title="Clique para ordenar">Marca <span id="sort-brand-marca"></span></th>
+                            <th onclick="sortTable('modelo', 'brand')" style="cursor:pointer" title="Clique para ordenar">Modelo <span id="sort-brand-modelo"></span></th>
+                            <th onclick="sortTable('dias', 'brand')" style="cursor:pointer" title="Clique para ordenar">Dias <span id="sort-brand-dias"></span></th>
+                            <th onclick="sortTable('situacao', 'brand')" style="cursor:pointer" title="Clique para ordenar">Situação <span id="sort-brand-situacao"></span></th>
+                        </tr>
+                    </thead>
+                    <tbody id="brand-table-body"></tbody>
+                </table>
+            </div>
+            <div id="brand-table-print-summary" class="print-only print-summary-box"></div>
+        </div>
+
+        <div id="brand-print-footer" class="print-only signature-block"></div>
+    </div>
+
+    <!-- SUB-DASHBOARD DE PROVIDÊNCIAS ADMINISTRATIVAS DETALHADAS -->
+    <div id="providencias-dashboard" style="display:none">
+        <div style="display: flex; gap: 10px; margin-bottom: 20px;">
+            <button onclick="closeProvidenciasView()" style="background:#222;color:#fff;border:1px solid #ff5500;padding:10px 20px;border-radius:8px;cursor:pointer;font-weight:bold;letter-spacing:1px;transition:0.3s">
+                ← VOLTAR
+            </button>
+            <button onclick="gerarRelatorioPDF('providencias')" style="background:#222;color:#fff;border:1px solid #ff5500;padding:10px 20px;border-radius:8px;cursor:pointer;font-weight:bold;letter-spacing:1px;transition:0.3s;display:flex;align-items:center;gap:8px;">
+                <svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor;"><path d="M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z"/></svg>
+                IMPRIMIR
+            </button>
+            <button id="btnSincronizarDrive" onclick="sincronizarDriveManual()" style="background:#222;color:#da70d6;border:1px solid #da70d6;padding:10px 20px;border-radius:8px;cursor:pointer;font-weight:bold;letter-spacing:1px;transition:0.3s;display:flex;align-items:center;gap:8px;">
+                <svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor;"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+                SINCRONIZAR DRIVE
+            </button>
+            <button id="btnRelatorioProvidencias" onclick="alert('Gerador de Relatórios em breve!')" style="background:#222;color:#ffdd00;border:1px solid #ffdd00;padding:10px 20px;border-radius:8px;cursor:pointer;font-weight:bold;letter-spacing:1px;transition:0.3s;display:flex;align-items:center;gap:8px;">
+                <svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor;"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
+                RELATÓRIOS
+            </button>
+        </div>
+        
+        <div id="providencias-main-title" class="brand-title-huge" style="-webkit-text-stroke: 1px rgba(255, 85, 0, 0.4);">DOCUMENTOS ELABORADOS</div>
+        
+        <div class="kpi-grid" id="providencias-sub-kpis" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px;">
+            <!-- KPIs dinâmicos -->
+        </div>
+
+        <div class="table-card" id="providencias-filter-panel" style="margin-bottom: 20px;">
+            <span class="card-title" style="color:#ff5500;">Filtros de Visualização</span>
+            <div style="display: flex; gap: 12px; flex-direction: column; margin-top:10px;">
+                <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                    <span style="color:#aaa; font-size:0.85rem; min-width:90px; font-weight:bold;">Situação:</span>
+                    <button onclick="filterProvidenciasByStatus('TODOS')" class="history-btn active" id="btn-prov-status-todos">TODOS</button>
+                    <button onclick="filterProvidenciasByStatus('RESPONDIDO')" class="history-btn" id="btn-prov-status-resp" style="border-color:#00ff9050; color:#00ff90;">RESPONDIDOS</button>
+                    <button onclick="filterProvidenciasByStatus('PENDENTE')" class="history-btn" id="btn-prov-status-pend" style="border-color:#ff8c0050; color:#ff8c00;">PENDENTES</button>
+                </div>
+                <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                    <span style="color:#aaa; font-size:0.85rem; min-width:90px; font-weight:bold;">Documento:</span>
+                    <button onclick="filterProvidenciasByType('TODOS')" class="history-btn active" id="btn-prov-type-todos">TODOS</button>
+                    <button onclick="filterProvidenciasByType('NOTIFIC')" class="history-btn" id="btn-prov-type-notif" style="border-color:#ff550050; color:#ff5500;">NOTIFICAÇÕES</button>
+                    <button onclick="filterProvidenciasByType('OFIC')" class="history-btn" id="btn-prov-type-ofic" style="border-color:#00aaff50; color:#00aaff;">OFÍCIOS</button>
+                    <button onclick="filterProvidenciasByType('MSG')" class="history-btn" id="btn-prov-type-msg" style="border-color:#00ff9050; color:#00ff90;">MENSAGENS</button>
+                    <button onclick="filterProvidenciasByType('RELATORIO')" class="history-btn" id="btn-prov-type-rel" style="border-color:#ffdd0050; color:#ffdd00;">RELATÓRIOS</button>
+                    <button onclick="filterProvidenciasByType('ATA')" class="history-btn" id="btn-prov-type-ata" style="border-color:#da70d650; color:#da70d6;">ATAS DE REUNIÃO</button>
+                </div>
+                <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                    <span style="color:#aaa; font-size:0.85rem; min-width:90px; font-weight:bold;">Pesquisar:</span>
+                    <input type="text" id="provSearchInput" onkeyup="searchProvidencias()" placeholder="Pesquisar por assunto, número de documento, contratada..." style="flex:1; min-width:250px; padding:10px; background:#222; border:1px solid #444; color:#fff; border-radius:8px; outline:none;">
+                </div>
+            </div>
+        </div>
+
+        <div class="section-label" id="providencias-subtitle" style="color:#ff5500; border-left-color:#ff5500">▸ REGISTROS ENCONTRADOS</div>
+        
+        <div class="table-card">
+            <div class="table-wrapper" style="max-height: 75vh;"> 
+                <table>
+                    <thead>
+                        <tr>
+                            <th onclick="sortProvidenciasTable('data')" style="cursor:pointer">Data <span id="sort-prov-data"></span></th>
+                            <th onclick="sortProvidenciasTable('contratada')" style="cursor:pointer">Contratada <span id="sort-prov-contratada"></span></th>
+                            <th onclick="sortProvidenciasTable('providencia')" style="cursor:pointer">Providência (Nº Doc) <span id="sort-prov-providencia"></span></th>
+                            <th onclick="sortProvidenciasTable('assunto')" style="cursor:pointer">Assunto <span id="sort-prov-assunto"></span></th>
+                            <th onclick="sortProvidenciasTable('respondido')" style="cursor:pointer">Respondido? <span id="sort-prov-respondido"></span></th>
+                            <th>Observações</th>
+                        </tr>
+                    </thead>
+                    <tbody id="providencias-table-body"></tbody>
+                </table>
+            </div>
+            <div id="providencias-table-print-summary" class="print-only print-summary-box"></div>
+        </div>
+        <div id="providencias-print-footer" class="print-only signature-block"></div>
+    </div>
+</main>
+
+<div id="buscaModalOverlay" onclick="fecharBuscaDados()" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:2000;"></div>
+<div id="buscaModal" style="display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:95%;max-width:600px;background:#161616;border:2px solid #ff3cac;border-radius:12px;z-index:2001;padding:30px;box-shadow:0 0 40px rgba(255,60,172,0.4);max-height:85vh;flex-direction:column;">
+    <div style="display:flex;justify-content:space-between;margin-bottom:20px;border-bottom:1px solid #333;padding-bottom:10px;">
+        <h3 style="color:#ff3cac;letter-spacing:1px;text-transform:uppercase;">🔍 RAIX-X DA FROTA</h3>
+        <span onclick="fecharBuscaDados()" style="cursor:pointer;color:#fff;font-weight:bold;">✕ FECHAR</span>
+    </div>
+    
+    <div style="display:flex;gap:10px;margin-bottom:20px;">
+        <input type="text" id="inputBuscaUniversal" onkeypress="if(event.key === 'Enter') executarBuscaUniversal()" placeholder="Placa, Chassi, OPM, Prefixo..." style="flex:1;padding:12px;background:#222;border:1px solid #444;color:#fff;border-radius:8px;outline:none;font-size:1rem;text-transform:uppercase;">
+        <button onclick="executarBuscaUniversal()" style="background:#ff3cac;color:#000;border:none;padding:0 20px;font-weight:bold;border-radius:8px;cursor:pointer;">BUSCAR</button>
+    </div>
+    
+    <div id="resultadoBuscaUniversal" style="overflow-y:auto;flex:1;padding-right:10px;">
+        <div style="text-align:center;color:#666;font-style:italic;margin-top:20px;">Digite algo acima e aperte ENTER.</div>
+    </div>
+</div>
+
+<div id="modalOverlay" onclick="closeModal()"></div>
+<div id="detailsModal">
+    <div class="modal-header" style="margin-bottom:15px; padding-bottom:10px;">
+        <h3 id="modalTitle" style="color:#fff; letter-spacing:1px">DETALHES DA VIATURA</h3>
+        <span onclick="closeModal()" style="cursor:pointer;color:#ff4d6d; font-weight:bold">✕ FECHAR</span>
+    </div>
+    <div class="detail-label" style="margin-bottom:8px;">SELECIONE O LANÇAMENTO (ID / DATA):</div>
+    <div id="historySelector" class="history-selector"></div>
+    <div id="modalContent"></div>
+</div>
+
+<!-- OVERLAY E MODAL DE DETALHES DE PROVIDÊNCIAS -->
+<div id="provModalOverlay" onclick="closeProvidenciaModal()" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:3999;"></div>
+<div id="providenciaDetailsModal" style="display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:95%;max-width:550px;background:#1a1a1a;border:2px solid #ff5500;border-radius:16px;z-index:4000;padding:30px;box-shadow:0 0 60px rgba(0,0,0,0.9);max-height:90vh;overflow-y:auto">
+    <div class="modal-header" style="margin-bottom:15px; padding-bottom:10px;">
+        <h3 id="provModalTitle" style="color:#fff; letter-spacing:1px">DETALHES DA PROVIDÊNCIA</h3>
+        <span onclick="closeProvidenciaModal()" style="cursor:pointer;color:#ff5500; font-weight:bold">✕ FECHAR</span>
+    </div>
+    <div id="provModalContent"></div>
+</div>
+
+<script>
+Chart.defaults.color = '#ffffff';
+Chart.defaults.font.size = 13;
+Chart.defaults.font.family = "'Inter', sans-serif";
+
+const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSwYd0zPPCAVAWrx2XMWfPNY1ko6UGt9--kHygtU-UpVGVRGQUyirFry2CSmU7MB6on-R0nwt3LStbl/pub?gid=268714295&single=true&output=csv";
+
+const MAP = {
+    data: "Carimbo", unidade: "Unidade", placa: "Placa", marca: "Marca", modelo: "Modelo", 
+    desc: "Descrição", situacao: "situação", baixa: "data_baixa", envio: "data_envio", obs: "Observa"
+};
+
+const COLORS = ["#00ff90", "#ff8c00", "#00aaff", "#ff4d6d", "#b44dff", "#ffdd00", "#00e5ff", "#ff3cac", "#a8ff3e", "#ff6b35", "#ffffff"];
+
+let allData = [];
+let rawHistoryData = [];
+let charts = {};
+const API_URL = "https://script.google.com/macros/s/AKfycbxPloG_YjMC01xXQnTUsiTpBd7dcPxairGe9_i2DUzRiY59nuMl6eGsITtke5cjOAdb/exec";
+let providenciasData = [];
+const URL_BANCO_DADOS = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSwYd0zPPCAVAWrx2XMWfPNY1ko6UGt9--kHygtU-UpVGVRGQUyirFry2CSmU7MB6on-R0nwt3LStbl/pub?gid=1127142228&single=true&output=csv";
+let cacheBancoDados = null;
+const CONTATOS_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSwYd0zPPCAVAWrx2XMWfPNY1ko6UGt9--kHygtU-UpVGVRGQUyirFry2CSmU7MB6on-R0nwt3LStbl/pub?gid=743010356&single=true&output=csv";
+let contatosMap = {};
+// BANCO DE DADOS DE LINKS DO PROCESSO SEI
+const MAPA_LINKS_SEI = {
+    "057.00394330/2024-67": "https://sei.sp.gov.br/sei/controlador.php?acao=procedimento_trabalhar&acao_origem=procedimento_controlar&acao_retorno=procedimento_controlar&id_procedimento=46785914&infra_sistema=100000100&infra_unidade_atual=110023083&infra_hash=ca9b2786197603af32a275b62bc8e80f7f3844180f0cd14fe5749cef6126c72a",
+    "057.00075079/2025-15": "https://sei.sp.gov.br/sei/controlador.php?acao=procedimento_trabalhar&acao_origem=procedimento_controlar&acao_retorno=procedimento_controlar&id_procedimento=67078030&infra_sistema=100000100&infra_unidade_atual=110023083&infra_hash=1d4eb046e952a31a2d26136baae4b5bac8377888c288d32547c204b37cbb674d",
+    "057.00247829/2026-48": "https://sei.sp.gov.br/sei/controlador.php?acao=procedimento_trabalhar&acao_origem=procedimento_controlar&acao_retorno=procedimento_controlar&id_procedimento=126708230&infra_sistema=100000100&infra_unidade_atual=110023083&infra_hash=4954a6f6a962959fbce6b1786e0ec96dc3d39b388a1858e01d57aeb101a58c25",
+    "057.00019237/2023-95": "https://sei.sp.gov.br/sei/controlador.php?acao=procedimento_trabalhar&acao_origem=protocolo_pesquisa_rapida&id_protocolo=1952262&infra_sistema=100000100&infra_unidade_atual=110023083&infra_hash=cf3b5579b56e78a787132160ed612c25e539bfa0987d2e8dad29576b414ec17d",
+   
+    // Para adicionar novos futuramente, basta colocar uma vírgula na linha de cima e escrever:
+    // "NÚMERO_DO_SEI": "LINK_DO_SEI"
+};
+
+// INTELIGÊNCIA RESTAURADA: Mantido o agrupamento original da versão .txt
+function categorizeDefect(text) {
+    if (!text) return "N/D";
+    const t = text.toLowerCase();
+    
+    // 1. O FILTRO DE CASOS CRÍTICOS (O MAIS GRAVE)
+    // Palavras que indicam paralisação grave, quebra de bloco, perda total de força, etc.
+    if (t.includes("fundid") || t.includes("fundiu") || t.includes("calço hidráulico") || t.includes("biela") ||
+        t.includes("pane") || t.includes("imobilizado") || 
+        (t.includes("potência") && t.includes("reduzida")) ||
+        (t.includes("perdendo") && t.includes("força")) ||
+        (t.includes("falha repentina") && t.includes("ruído"))) {
+        return "🚨 CASOS CRÍTICOS"; // Mudamos de "Atenção Especial" para "Casos Críticos"
+    }
+
+    // 2. O FILTRO DE RECORRÊNCIA (A CHATEAÇÃO)
+    // Identifica se a viatura está voltando pelo mesmo problema repetidas vezes
+    if (t.includes("vezes") && (t.includes("encaminhada") || t.includes("retorno") || t.includes("concessionária"))) {
+        return "RECORRENTE";
+    }
+    if (t.includes("recorrente") || t.includes("novamente") && t.includes("mesmo problema")) {
+         return "RECORRENTE";
+    }
+
+    // 3. AS CATEGORIAS COMUNS (MANTIDAS EXATAMENTE COMO ANTES)
+    if (t.includes("revisão") || t.includes("periodic")) return "REVISÃO";
+    if (t.includes("coxim") || t.includes("câmbio") || t.includes("embreagem")) return "COXIM/CÂMBIO/EMBREAGEM";
+    if (t.includes("longarina") || t.includes("chassi") || t.includes("trinca") || t.includes("fratura")) return "ESTRUTURAL";
+    if (t.includes("bateria") || t.includes("sonoro") || t.includes("luminoso") || t.includes("injeção") || t.includes("sirene")) return "ELÉTRICO/SONORO";
+    if (t.includes("óleo") || t.includes("motor") || t.includes("filtro") || t.includes("vazamento")) return "MOTOR/ÓLEO";
+    
+    return "OUTROS";
+}
+
+function findVal(row, partial) {
+    const key = Object.keys(row).find(k => k.toLowerCase().includes(partial.toLowerCase()));
+    return key ? row[key] : "";
+}
+
+// CÁLCULO DE DIAS (BLINDADO): Tenta ler a coluna nova, se falhar, calcula manualmente. Nunca fica 0.
+function getDias(row) {
+    let diasPlanilha = findVal(row, "Dias Baixado");
+    if (diasPlanilha !== "" && !isNaN(parseInt(diasPlanilha))) {
+        return parseInt(diasPlanilha);
+    }
+    
+    // Fallback: Se a coluna M falhar ou não estiver no cache, calcula pela data
+    let dtBaixaStr = findVal(row, MAP.baixa);
+    if (!dtBaixaStr) {
+        // Se a data de baixa estiver vazia, usamos a data do Carimbo como data de entrada/registro
+        dtBaixaStr = findVal(row, MAP.data);
+    }
+    const dtEnvioStr = findVal(row, MAP.envio);
+    const resolvido = String(findVal(row, MAP.situacao)).toLowerCase() === 'true';
+    if (!dtBaixaStr) return 0;
+
+    const parts = dtBaixaStr.split(' ')[0].split('/');
+    if (parts.length < 3) return 0;
+    const dataBaixa = new Date(parts[2], parts[1]-1, parts[0]);
+    let dataFim = new Date();
+
+    if (resolvido && dtEnvioStr) {
+        const pFim = dtEnvioStr.split(' ')[0].split('/');
+        if (pFim.length >= 3) dataFim = new Date(pFim[2], pFim[1]-1, pFim[0]);
+    }
+    const diff = Math.floor((dataFim - dataBaixa) / (1000 * 60 * 60 * 24));
+    return diff > 0 ? diff : 0;
+}
+
+// Função auxiliar para evitar que o clique no card feche o dropdown imediatamente
+function toggleDropdown(event, id) {
+    event.stopPropagation();
+    const el = document.getElementById(id);
+    const isVisible = el.style.display === "block";
+    document.querySelectorAll('.dropdown-list').forEach(d => d.style.display = 'none');
+    el.style.display = isVisible ? "none" : "block";
+}
+
+function renderKPIs(data) {
+    // Agrupa por placas para cálculo de Veículos Únicos
+    let plates = {};
+    data.forEach(row => {
+        const p = findVal(row, MAP.placa);
+        if (!p) return;
+        const sit = String(findVal(row, MAP.situacao)).toLowerCase() === 'true';
+        if (!plates[p]) {
+            plates[p] = { total: 0, resolvidos: 0, pendentes: 0, rows: [] };
+        }
+        plates[p].total++;
+        if (sit) {
+            plates[p].resolvidos++;
+        } else {
+            plates[p].pendentes++;
+        }
+        plates[p].rows.push(row);
+    });
+
+    const totalUniquePlates = Object.keys(plates).length;
+    // Um veículo está pendente se tiver pelo menos 1 acionamento pendente
+    const pendingUniquePlates = Object.values(plates).filter(pInfo => pInfo.pendentes > 0).length;
+
+    // Métricas de Acionamentos
+    const totalAcionamentos = data.length;
+    const pendingAcionamentos = data.filter(row => String(findVal(row, MAP.situacao)).toLowerCase() !== 'true').length;
+
+    // Cálculo do recorde de atraso (apenas chamados que estão pendentes)
+    const pendingRows = data.filter(row => String(findVal(row, MAP.situacao)).toLowerCase() !== 'true');
+    const diasArray = pendingRows.map(r => getDias(r));
+    const maxAtraso = diasArray.length > 0 ? Math.max(...diasArray, 0) : 0;
+    const topAtrasos = [...pendingRows].sort((a,b) => getDias(b) - getDias(a)).slice(0,10);
+
+    // Filtro de casos críticos pendentes
+    const casosCriticos = pendingRows.filter(r => categorizeDefect(findVal(r, MAP.desc)) === "🚨 CASOS CRÍTICOS");
+
+    // Ordena veículos por tempo máximo de atraso pendente
+    const sortedUniquePlates = Object.keys(plates).map(p => {
+        const pInfo = plates[p];
+        const pPendingRows = pInfo.rows.filter(r => String(findVal(r, MAP.situacao)).toLowerCase() !== 'true');
+        const maxDelay = pPendingRows.length > 0 ? Math.max(...pPendingRows.map(r => getDias(r)), 0) : 0;
+        return { placa: p, info: pInfo, maxDelay: maxDelay };
+    }).sort((a, b) => b.maxDelay - a.maxDelay);
+
+    // Renderiza KPIs Principais com Tooltips
+    document.getElementById("main-kpis").innerHTML = `
+        <div class="kpi-card" style="--accent:#00ff90" onclick="toggleDropdown(event, 'list-total')">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <div class="kpi-label" style="margin-bottom:0;">
+                    Veículos reportados
+                    <div class="tooltip-container" onclick="event.stopPropagation()">
+                        <span class="tooltip-icon">i</span>
+                        <span class="tooltip-text">
+                            <strong>Veículos Reportados (Placas)</strong>
+                            Mede a quantidade total de veículos distintos (placas individuais). O contador de pendentes exibe quantos desses veículos possuem pelo menos um chamado ativo.
+                        </span>
+                    </div>
+                </div>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 5px;">
+                <div class="kpi-value" style="margin-bottom: 0;">${totalUniquePlates}</div>
+                <div style="text-align: center;">
+                    <div style="font-size: 1.25rem; font-weight: 700; color: #ff4d6d; line-height: 1;">${pendingUniquePlates}</div>
+                    <div style="font-size: 0.65rem; color: #aaa; margin-top: 2px;">pendentes</div>
+                </div>
+            </div>
+            <div class="kpi-sub" style="color:#00ff90; font-weight:bold">VER VEÍCULOS ▼</div>
+            <div id="list-total" class="dropdown-list" onclick="event.stopPropagation()">
+                ${sortedUniquePlates.slice(0,15).map(item => `
+                    <div class="dropdown-item">
+                        <span>${item.placa} - <span style="color:#aaa">${findVal(item.info.rows[0], MAP.marca)}</span></span>
+                        <strong>${item.info.pendentes > 0 ? `${item.maxDelay} d` : 'OK'}</strong>
+                    </div>
+                `).join('')}
+            </div>
+        </div>
+
+        <div class="kpi-card" style="--accent:#00aaff" onclick="toggleDropdown(event, 'list-acionamentos')">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <div class="kpi-label" style="margin-bottom:0;">
+                    Acionamentos (Garantias)
+                    <div class="tooltip-container" onclick="event.stopPropagation()">
+                        <span class="tooltip-icon">i</span>
+                        <span class="tooltip-text">
+                            <strong>Total de Acionamentos</strong>
+                            Mede o volume total de solicitações de garantia ou revisões registradas. O número de pendentes indica o total de chamados de garantia individuais que ainda não foram solucionados.
+                        </span>
+                    </div>
+                </div>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 5px;">
+                <div class="kpi-value" style="margin-bottom: 0;">${totalAcionamentos}</div>
+                <div style="text-align: center;">
+                    <div style="font-size: 1.25rem; font-weight: 700; color: #ff4d6d; line-height: 1;">${pendingAcionamentos}</div>
+                    <div style="font-size: 0.65rem; color: #aaa; margin-top: 2px;">pendentes</div>
+                </div>
+            </div>
+            <div class="kpi-sub" style="color:#00aaff; font-weight:bold">VER HISTÓRICO ▼</div>
+            <div id="list-acionamentos" class="dropdown-list" onclick="event.stopPropagation()">
+                ${data.slice(-15).reverse().map(r => `
+                    <div class="dropdown-item">
+                        <span>${findVal(r, MAP.placa)} - <span style="color:#aaa">${findVal(r, MAP.desc).slice(0, 20)}...</span></span>
+                        <strong style="color:${String(findVal(r, MAP.situacao)).toLowerCase() === 'true' ? '#00ff90' : '#ff8c00'}">
+                            ${String(findVal(r, MAP.situacao)).toLowerCase() === 'true' ? 'OK' : 'PD'}
+                        </strong>
+                    </div>
+                `).join('')}
+            </div>
+        </div>
+        
+        <div class="kpi-card" style="--accent:#ff4d6d" onclick="toggleDropdown(event, 'list-max')">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <div class="kpi-label" style="margin-bottom:0;">
+                    Recorde de Atraso
+                    <div class="tooltip-container" onclick="event.stopPropagation()">
+                        <span class="tooltip-icon">i</span>
+                        <span class="tooltip-text">
+                            <strong>Recorde de Atraso</strong>
+                            Exibe o tempo máximo de paralisação/atraso (em dias) entre todas as viaturas atualmente com chamados de garantia pendentes.
+                        </span>
+                    </div>
+                </div>
+            </div>
+            <div class="kpi-value">${maxAtraso} d</div>
+            <div class="kpi-sub" style="color:#ff4d6d; font-weight:bold">RANKING DE BAIXAS ▼</div>
+            <div id="list-max" class="dropdown-list" onclick="event.stopPropagation()">
+                ${topAtrasos.map(r => `<div class="dropdown-item"><span>${findVal(r, MAP.placa)} - <span style="color:#aaa">${findVal(r, MAP.marca)}</span></span><strong style="color:#ff4d6d">${getDias(r)} d</strong></div>`).join('')}
+            </div>
+        </div>
+
+        <div class="kpi-card" style="--accent:#ff4d6d" onclick="toggleDropdown(event, 'list-criticos')">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <div class="kpi-label" style="margin-bottom:0; color:#ff4d6d;">
+                    Casos Críticos
+                    <div class="tooltip-container" onclick="event.stopPropagation()">
+                        <span class="tooltip-icon">i</span>
+                        <span class="tooltip-text">
+                            <strong>Casos Críticos</strong>
+                            Identifica o total de chamados ativos associados a falhas graves (ex: motor fundido, pane no bloco, imobilizados sob atenção especial).
+                        </span>
+                    </div>
+                </div>
+                
+                <button onclick="event.stopPropagation(); openCriticoView()" 
+                        style="background:#ff4d6d20; color:#ff4d6d; border:1px solid #ff4d6d; border-radius:4px; padding:4px 8px; font-size:0.65rem; font-weight:bold; cursor:pointer; text-transform:uppercase; transition:0.2s;">
+                    🚨 VER TODOS
+                </button>
+            </div>
+            
+            <div class="kpi-value">${casosCriticos.length}</div>
+            <div class="kpi-sub" style="color:#ff4d6d; font-weight:bold">ALERTA VERMELHO ▼</div>
+            <div id="list-criticos" class="dropdown-list" onclick="event.stopPropagation()">
+                ${casosCriticos.slice(0,15).map(r => `<div class="dropdown-item"><span>${findVal(r, MAP.placa)} - <span style="color:#aaa">${findVal(r, MAP.marca)}</span></span><strong style="color:#ff4d6d">${getDias(r)} d</strong></div>`).join('')}
+                ${casosCriticos.length === 0 ? '<div class="dropdown-item">Nenhum caso crítico detectado.</div>' : ''}
+            </div>
+        </div>
+    `;
+
+    // KPI MARCAS COM CLIQUES RESTAURADOS E LÓGICA DE PLACAS ACUMULADAS
+    const marcas = [...new Set(data.map(r => findVal(r, MAP.marca)).filter(Boolean))];
+    document.getElementById("brand-kpis").innerHTML = marcas.map((m, i) => {
+        const vtrs = data.filter(r => findVal(r, MAP.marca) === m);
+        
+        // Agrupa por placas na marca
+        const platesMarca = {};
+        vtrs.forEach(r => {
+            const p = findVal(r, MAP.placa);
+            if (!p) return;
+            const sit = String(findVal(r, MAP.situacao)).toLowerCase() === 'true';
+            if (!platesMarca[p]) {
+                platesMarca[p] = { total: 0, resolvidos: 0, pendentes: 0, rows: [] };
+            }
+            platesMarca[p].total++;
+            if (sit) {
+                platesMarca[p].resolvidos++;
+            } else {
+                platesMarca[p].pendentes++;
+            }
+            platesMarca[p].rows.push(r);
+        });
+
+        const totalVtrsMarca = Object.keys(platesMarca).length;
+        const pendentesVtrsMarca = Object.values(platesMarca).filter(pInfo => pInfo.pendentes > 0).length;
+
+        const pendingVtrs = vtrs.filter(r => String(findVal(r, MAP.situacao)).toLowerCase() !== 'true');
+        const maxM = pendingVtrs.length > 0 ? Math.max(...pendingVtrs.map(r => getDias(r)), 0) : 0;
+        
+        // Ordena placas da marca por atraso máximo pendente
+        const sortedBrandPlates = Object.keys(platesMarca).map(p => {
+            const pInfo = platesMarca[p];
+            const pPendingRows = pInfo.rows.filter(r => String(findVal(r, MAP.situacao)).toLowerCase() !== 'true');
+            const maxDelay = pPendingRows.length > 0 ? Math.max(...pPendingRows.map(r => getDias(r)), 0) : 0;
+            return { placa: p, info: pInfo, maxDelay: maxDelay };
+        }).sort((a, b) => b.maxDelay - a.maxDelay);
+
+        return `
+            <div class="kpi-card" style="--accent:#00aaff" onclick="toggleDropdown(event, 'brand-${i}')">
+                
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                    <div class="kpi-label" style="margin-bottom:0;">
+                        ${m}
+                        <div class="tooltip-container" onclick="event.stopPropagation()">
+                            <span class="tooltip-icon">i</span>
+                            <span class="tooltip-text">
+                                <strong>Monitoramento de ${m}</strong>
+                                Quantidade de veículos (placas únicas) registrados para a marca ${m}. O veículo continua listado como pendente até que todos os seus chamados de garantia/revisão sejam solucionados.
+                            </span>
+                        </div>
+                    </div>
+                    
+                    <button onclick="event.stopPropagation(); openBrandView('${m}')" 
+                            style="background:#00aaff20; color:#00aaff; border:1px solid #00aaff; border-radius:4px; padding:4px 8px; font-size:0.65rem; font-weight:bold; cursor:pointer; text-transform:uppercase; transition:0.2s;">
+                        VER TODAS
+                    </button>
+                </div>
+
+                <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 5px;">
+                    <div class="kpi-value" style="margin-bottom: 0;">${totalVtrsMarca} <small style="font-size:1rem">VTRs</small></div>
+                    <div style="text-align: center;">
+                        <div style="font-size: 1.25rem; font-weight: 700; color: #ff4d6d; line-height: 1;">${pendentesVtrsMarca}</div>
+                        <div style="font-size: 0.65rem; color: #aaa; margin-top: 2px;">pendentes</div>
+                    </div>
+                </div>
+                <div class="kpi-sub" style="color:#00aaff; font-weight:bold">Máximo: ${maxM} d ▼</div>
+                
+                <div id="brand-${i}" class="dropdown-list" onclick="event.stopPropagation()">
+                    ${sortedBrandPlates.slice(0,15).map(item => `
+                        <div class="dropdown-item">
+                            <span>${item.placa}</span>
+                            <strong style="color:${item.info.pendentes > 0 ? '#ff4d6d' : '#00ff90'}">
+                                ${item.info.pendentes > 0 ? `${item.maxDelay} d` : 'OK'}
+                            </strong>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function renderCharts(data) {
+    if(charts.d) charts.d.destroy(); if(charts.b) charts.b.destroy(); if(charts.o) charts.o.destroy();
+
+    const defMap = data.reduce((acc, row) => {
+        const cat = categorizeDefect(findVal(row, MAP.desc));
+        acc[cat] = (acc[cat] || 0) + 1;
+        return acc;
+    }, {});
+
+    charts.o = new Chart(document.getElementById("chartDefect"), {
+        type: 'bar',
+        data: { labels: Object.keys(defMap), datasets: [{ data: Object.values(defMap), backgroundColor: "#00aaff88", borderColor: "#00aaff", borderWidth: 2 }] },
+        options: { 
+            indexAxis: 'y', 
+            onClick: (e, elements) => elements[0] && filterByChart('defeito', charts.o.data.labels[elements[0].index]),
+            plugins: { legend: { display: false } },
+            scales: { x: { grid: { color: '#333' } }, y: { grid: { display: false } } }
+        }
+    });
+
+    const marcasMap = data.reduce((acc, row) => { const m = findVal(row, MAP.marca) || "N/D"; acc[m] = (acc[m] || 0) + 1; return acc; }, {});
+    charts.d = new Chart(document.getElementById("chartDoughnut"), {
+        type: 'doughnut',
+        data: { labels: Object.keys(marcasMap), datasets: [{ data: Object.values(marcasMap), backgroundColor: COLORS.map(c=>c+"44"), borderColor: COLORS, borderWidth: 2 }] },
+        options: { onClick: (e, el) => el[0] && filterByChart('marca', charts.d.data.labels[el[0].index]) }
+    });
+
+    const unidadesMap = data.reduce((acc, row) => { const u = findVal(row, MAP.unidade) || "N/D"; acc[u] = (acc[u] || 0) + 1; return acc; }, {});
+    const topU = Object.entries(unidadesMap).sort((a,b) => b[1] - a[1]).slice(0, 8);
+    charts.b = new Chart(document.getElementById("chartBar"), {
+        type: 'bar',
+        data: { labels: topU.map(x => x[0]), datasets: [{ data: topU.map(x => x[1]), backgroundColor: "#ff8c0088", borderColor: "#ff8c00", borderWidth: 2 }] },
+        options: { indexAxis: 'y', onClick: (e, el) => el[0] && filterByChart('unidade', charts.b.data.labels[el[0].index]), plugins: { legend: { display: false } } }
+    });
+}
+
+function filterByChart(type, value) {
+    let filtered = allData;
+    if (type === 'defeito') filtered = allData.filter(r => categorizeDefect(findVal(r, MAP.desc)) === value);
+    if (type === 'marca') filtered = allData.filter(r => findVal(r, MAP.marca) === value);
+    if (type === 'unidade') filtered = allData.filter(r => findVal(r, MAP.unidade) === value);
+    renderTable(filtered);
+    document.getElementById("filterIndicator").style.display = "block";
+}
+
+document.getElementById("filterIndicator").onclick = function() {
+    renderTable(allData);
+    this.style.display = "none";
+};
+
+function renderTable(data) {
+    // Pega as últimas 50 em vez de 25
+    const dadosParaMostrar = data.slice(-50).reverse();
+    
+    // Alerta se a lista for maior que 50
+    let alerta = "";
+    if (data.length > 50) {
+        alerta = `<tr><td colspan="7" style="text-align:center; color:#ff8c00; font-size:0.8rem; background:#221100">
+                  Mostrando 50 viaturas mais recentes de um total de ${data.length} resultados.
+                  </td></tr>`;
+    }
+
+    document.getElementById("table-body").innerHTML = alerta + dadosParaMostrar.map(row => {
+        const sit = String(findVal(row, MAP.situacao)).toLowerCase() === 'true';
+        const dias = getDias(row);
+        return `<tr onclick="showDetails('${findVal(row, MAP.placa)}')">
+            <td>${findVal(row, MAP.data)}</td>
+            <td>${findVal(row, MAP.unidade)}</td>
+            <td style="color:#00ff90; font-weight:bold">
+                ${findVal(row, MAP.placa)}
+                ${findVal(row, MAP.obs) ? `<span class="note-icon" title="${findVal(row, MAP.obs)}">📝</span>` : ''}
+            </td>
+            <td>${findVal(row, MAP.marca)}</td>
+            <td>${findVal(row, MAP.modelo)}</td>
+            <td style="color:${dias >= 10 ? '#ff4d6d' : '#fff'}; font-weight:bold">${dias} d</td>
+            <td><span class="badge ${sit ? 'badge-green' : 'badge-orange'}">${sit ? 'RESOLVIDO' : 'PENDENTE'}</span></td>
+        </tr>`;
+    }).join("");
+}
+
+// INFORMAÇÃO RETORNADA: O modal detalhado com todos os dados da planilha
+function showDetails(placa) {
+    // Filtra todo o histórico apenas dessa placa
+    const history = rawHistoryData.filter(r => findVal(r, MAP.placa) === placa);
+    document.getElementById("modalTitle").innerText = `PLACA: ${placa}`;
+    
+    // Cria os botões (IDs)
+    let botoesHtml = history.map((entry, idx) => `
+        <div class="history-btn ${idx === history.length - 1 ? 'active' : ''}" onclick="showEntry('${placa}', ${idx}, this)">
+            ID: ${findVal(entry, MAP.data).split(' ')[0]}
+        </div>
+    `).join("");
+    
+    document.getElementById("historySelector").innerHTML = botoesHtml;
+    
+    // Mostra o mais recente de imediato
+    showEntry(placa, history.length - 1);
+    
+    document.getElementById("modalOverlay").style.display = "block";
+    document.getElementById("detailsModal").style.display = "block";
+}
+
+// INFORMAÇÃO RETORNADA (AQUI É ONDE SE PREENCHE O MIOLO DO MODAL)
+function showEntry(placa, idx, btnEl = null) {
+    // 1. Controle dos botões de histórico
+    if (btnEl) {
+        document.querySelectorAll('.history-btn').forEach(b => b.classList.remove('active'));
+        btnEl.classList.add('active');
+    }
+    
+    // 2. Busca os dados
+    const history = rawHistoryData.filter(r => findVal(r, MAP.placa) === placa);
+    const row = history[idx];
+    const dias = getDias(row);
+    
+    // 3. Monta o HTML dinâmico original
+    let html = `<div class="detail-item" style="background:#331111; padding:12px; border-radius:8px; border:1px solid #ff0000">
+                    <span class="detail-label" style="color:#ff4d6d">TEMPO TOTAL BAIXADO</span>
+                    <strong style="font-size:1.6rem; color:#fff">${dias} DIAS</strong>
+                </div><br>`;
+                
+    // Obtenção dos contatos da OPM
+    const unidade = findVal(row, MAP.unidade);
+    const normalizedUnidade = normalizeOPM(unidade);
+    const contatoInfo = contatosMap[normalizedUnidade];
+    
+    let contatosHtml = "";
+    if (contatoInfo) {
+        const msgTemplate = (cargo, oficial) => {
+            const placa = findVal(row, MAP.placa);
+            const modelo = findVal(row, MAP.modelo);
+            const defeito = findVal(row, MAP.desc);
+            
+            const texto = `Bom dia. Como vai?\nEquipe do CMM, setor de garantias.\nEm nome do Cap PM Maycon (gestor de contratos) gostaria de tratar sobre a viatura ${modelo} (Placa: ${placa}), OPM ${unidade}, referente ao defeito: ${defeito}.\n\nAguardo vossa resposta.`;
+            return encodeURIComponent(texto);
+        };
+        
+        contatosHtml = `
+            <div style="margin-bottom: 20px; background: #121212; border: 1px solid #333; border-radius: 12px; padding: 15px; display: flex; flex-direction: column; gap: 12px;">
+                <div style="font-size: 0.75rem; color: #00ff90; font-weight: 700; text-transform: uppercase; letter-spacing: 1px;">📞 CANAIS DE CONTATO DA OPM</div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+        `;
+        
+        // Botão Oficial Subfrota
+        if (contatoInfo.subfrota && contatoInfo.subfrota.whatsapp) {
+            const num = sanitizePhoneNumber(contatoInfo.subfrota.whatsapp);
+            const text = msgTemplate("Oficial Subfrota", contatoInfo.subfrota.qra);
+            const link = num ? `https://wa.me/${num}?text=${text}` : "#";
+            const disabledStyle = num ? "" : "opacity: 0.5; pointer-events: none;";
+            
+            contatosHtml += `
+                <a href="${link}" target="_blank" class="nav-btn" style="background: rgba(0, 170, 255, 0.15); border-color: #00aaff; color: #00aaff; justify-content: center; font-size: 0.8rem; padding: 10px; border-radius: 8px; text-decoration: none; text-align: center; display: flex; flex-direction: column; gap: 4px; ${disabledStyle}">
+                    <svg viewBox="0 0 24 24" style="width:16px; height:16px; fill:currentColor;"><path d="M12.012 2c-5.506 0-9.989 4.478-9.99 9.984a9.96 9.96 0 001.335 4.978L2 22l5.177-1.356a9.95 9.95 0 004.83 1.256h.005c5.507 0 9.99-4.478 9.99-9.986 0-2.67-1.037-5.178-2.924-7.066A9.92 9.92 0 0012.012 2zm5.72 14.12c-.25.703-1.442 1.298-1.986 1.356-.497.054-1.147.085-1.838-.135a10.22 10.22 0 01-4.733-2.937 10.35 10.35 0 01-2.92-4.743c-.4-.954-.066-1.745.244-2.112.274-.326.607-.367.81-.367.202 0 .405.001.574.009.183.008.43-.075.674.514.25.603.856 2.083.93 2.235.074.152.124.33.023.53-.1.2-.15.327-.3.5-.15.174-.316.388-.45.52-.15.152-.307.319-.132.619.175.3.774 1.274 1.66 2.062.887.787 1.636 1.031 1.938 1.157.301.127.478.106.657-.1.18-.205.77-.9 1.0-.12.23.78 1.54 2.19 1.68 2.47.14.28.07.477-.055.702z"/></svg>
+                    <div style="text-align: center;">
+                        <div style="font-weight:700; font-size:0.75rem; text-transform: uppercase;">Subfrota</div>
+                        <div style="font-size:0.65rem; color:#aaa; font-weight:normal; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${contatoInfo.subfrota.qra || "Não Cadastrado"}</div>
+                    </div>
+                </a>
+            `;
+        } else {
+            contatosHtml += `
+                <div class="nav-btn" style="background: rgba(255, 255, 255, 0.05); border-color: #444; color: #888; justify-content: center; font-size: 0.8rem; padding: 10px; border-radius: 8px; text-align: center; display: flex; flex-direction: column; gap: 4px; cursor: not-allowed;">
+                    <div style="text-align: center;">
+                        <div style="font-weight:700; font-size:0.75rem; text-transform: uppercase;">Subfrota</div>
+                        <div style="font-size:0.65rem; font-weight:normal;">Não Disponível</div>
+                    </div>
+                </div>
+            `;
+        }
+        
+        // Botão Oficial Motomec
+        if (contatoInfo.motomec && contatoInfo.motomec.whatsapp) {
+            const num = sanitizePhoneNumber(contatoInfo.motomec.whatsapp);
+            const text = msgTemplate("Oficial Motomec", contatoInfo.motomec.qra);
+            const link = num ? `https://wa.me/${num}?text=${text}` : "#";
+            const disabledStyle = num ? "" : "opacity: 0.5; pointer-events: none;";
+            
+            contatosHtml += `
+                <a href="${link}" target="_blank" class="nav-btn" style="background: rgba(0, 255, 144, 0.15); border-color: #00ff90; color: #00ff90; justify-content: center; font-size: 0.8rem; padding: 10px; border-radius: 8px; text-decoration: none; text-align: center; display: flex; flex-direction: column; gap: 4px; ${disabledStyle}">
+                    <svg viewBox="0 0 24 24" style="width:16px; height:16px; fill:currentColor;"><path d="M12.012 2c-5.506 0-9.989 4.478-9.99 9.984a9.96 9.96 0 001.335 4.978L2 22l5.177-1.356a9.95 9.95 0 004.83 1.256h.005c5.507 0 9.99-4.478 9.99-9.986 0-2.67-1.037-5.178-2.924-7.066A9.92 9.92 0 0012.012 2zm5.72 14.12c-.25.703-1.442 1.298-1.986 1.356-.497.054-1.147.085-1.838-.135a10.22 10.22 0 01-4.733-2.937 10.35 10.35 0 01-2.92-4.743c-.4-.954-.066-1.745.244-2.112.274-.326.607-.367.81-.367.202 0 .405.001.574.009.183.008.43-.075.674.514.25.603.856 2.083.93 2.235.074.152.124.33.023.53-.1.2-.15.327-.3.5-.15.174-.316.388-.45.52-.15.152-.307.319-.132.619.175.3.774 1.274 1.66 2.062.887.787 1.636 1.031 1.938 1.157.301.127.478.106.657-.1.18-.205.77-.9 1.0-.12.23.78 1.54 2.19 1.68 2.47.14.28.07.477-.055.702z"/></svg>
+                    <div style="text-align: center;">
+                        <div style="font-weight:700; font-size:0.75rem; text-transform: uppercase;">Motomec</div>
+                        <div style="font-size:0.65rem; color:#aaa; font-weight:normal; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${contatoInfo.motomec.qra || "Não Cadastrado"}</div>
+                    </div>
+                </a>
+            `;
+        } else {
+            contatosHtml += `
+                <div class="nav-btn" style="background: rgba(255, 255, 255, 0.05); border-color: #444; color: #888; justify-content: center; font-size: 0.8rem; padding: 10px; border-radius: 8px; text-align: center; display: flex; flex-direction: column; gap: 4px; cursor: not-allowed;">
+                    <div style="text-align: center;">
+                        <div style="font-weight:700; font-size:0.75rem; text-transform: uppercase;">Motomec</div>
+                        <div style="font-size:0.65rem; font-weight:normal;">Não Disponível</div>
+                    </div>
+                </div>
+            `;
+        }
+        
+        contatosHtml += `
+                </div>
+            </div>
+        `;
+    } else {
+        contatosHtml = `
+            <div style="margin-bottom: 20px; background: #121212; border: 1px solid rgba(255, 77, 109, 0.25); border-radius: 12px; padding: 12px; text-align: center;">
+                <span style="font-size: 0.75rem; color: #ff4d6d; font-weight: 700; text-transform: uppercase;">⚠️ Contatos não encontrados para a OPM: ${unidade}</span>
+            </div>
+        `;
+    }
+    
+    html += contatosHtml;
+
+    Object.keys(row).forEach(key => {
+        if(row[key] && !key.includes("Unnamed")) {
+            let valorItem = String(row[key]).trim();
+            // Se for coluna de processo SEI e tiver link salvo, deixa clicável aqui também
+            if (key.toUpperCase().includes("SEI") && MAPA_LINKS_SEI[valorItem]) {
+                valorItem = `<a href="${MAPA_LINKS_SEI[valorItem]}" target="_blank" style="color: #00aaff; font-weight: bold; text-decoration: underline;">${valorItem} 🔗</a>`;
+            }
+            html += `<div class="detail-item"><span class="detail-label">${key}</span>${valorItem}</div>`;
+        }
+    });
+
+    // 4. NOVO: ADICIONA O CADERNO DE ANOTAÇÕES NO FINAL DO MODAL
+    html += `
+        <div style="margin-top:20px; padding:15px; background:#ff8c0015; border-left:4px solid #ff8c00; border-radius:4px;">
+            <strong style="color:#ff8c00; font-size:0.85rem; text-transform:uppercase;">📝 Anotações do Comando / Gestor:</strong>
+            <p style="margin-top:8px; margin-bottom:0; font-style:italic; color:#eee; line-height: 1.4;">
+                ${findVal(row, MAP.obs) || "Nenhuma anotação específica para este registro."}
+            </p>
+        </div>
+    `;
+
+    // 5. Joga tudo na tela
+    document.getElementById("modalContent").innerHTML = html;
+}
+
+function closeModal() {
+    document.getElementById("modalOverlay").style.display = "none";
+    document.getElementById("detailsModal").style.display = "none";
+}
+
+document.getElementById("searchInput").onkeyup = function() {
+    const term = this.value.toLowerCase();
+    const filtered = allData.filter(r => Object.values(r).some(v => String(v).toLowerCase().includes(term)));
+    renderTable(filtered);
+};
+
+// ==========================================
+// MÓDULO: BUSCA UNIVERSAL (BANCO DE DADOS)
+// ==========================================
+function abrirBuscaDados() {
+    document.getElementById('buscaModalOverlay').style.display = 'block';
+    document.getElementById('buscaModal').style.display = 'flex';
+    document.getElementById('inputBuscaUniversal').value = '';
+    document.getElementById('resultadoBuscaUniversal').innerHTML = '<div style="text-align:center;color:#666;font-style:italic;margin-top:20px;">Digite algo acima e aperte ENTER.</div>';
+    document.getElementById('inputBuscaUniversal').focus();
+}
+
+function fecharBuscaDados() {
+    document.getElementById('buscaModalOverlay').style.display = 'none';
+    document.getElementById('buscaModal').style.display = 'none';
+}
+
+function executarBuscaUniversal() {
+    const termo = document.getElementById('inputBuscaUniversal').value.trim().toLowerCase();
+    const divRes = document.getElementById('resultadoBuscaUniversal');
+    
+    if(!termo) {
+        divRes.innerHTML = '<div style="color:#ff8c00; text-align:center;">Por favor, digite algo para buscar.</div>';
+        return;
+    }
+    
+    divRes.innerHTML = '<div style="color:#00aaff; margin-top:20px; text-align:center;">Baixando dados atualizados (sem cache)... ⏳</div>';
+
+    // O "nocache" força o navegador a pegar a versão exata de AGORA da sua planilha, ignorando o atraso de 5 min do Google.
+    const URL_FRESQUINHA = URL_BANCO_DADOS + "&nocache=" + new Date().getTime();
+
+    Papa.parse(URL_FRESQUINHA, {
+        download: true,
+        header: true,
+        skipEmptyLines: true,
+        complete: function(results) {
+            cacheBancoDados = results.data; // Atualiza a memória
+            processarResultadosBusca(termo, cacheBancoDados);
+        },
+        error: function() {
+            divRes.innerHTML = '<div style="color:#ff4d6d; text-align:center;">Erro ao acessar a planilha Banco de Dados.</div>';
+        }
+    });
+}
+
+function processarResultadosBusca(termo, dados) {
+    const divRes = document.getElementById('resultadoBuscaUniversal');
+    
+    const encontrados = dados.filter(row => {
+        return Object.values(row).some(val => String(val).toLowerCase().includes(termo));
+    });
+
+    if (encontrados.length === 0) {
+        divRes.innerHTML = `<div style="color:#ff4d6d;text-align:center;margin-top:20px;">Nenhum veículo encontrado com o termo: <b>${termo.toUpperCase()}</b></div>`;
+        return;
+    }
+
+    let html = `<div style="color:#00ff90;margin-bottom:15px;font-size:0.85rem;font-weight:bold;">Encontrado(s) ${encontrados.length} registro(s).</div>`;
+    
+    encontrados.forEach((row) => {
+        html += `<div style="background:#222;border-left:4px solid #ff3cac;border-radius:6px;padding:15px;margin-bottom:15px;text-align:left;">`;
+        
+        Object.keys(row).forEach(coluna => {
+            // Ignora apenas lixo de colunas extras sem nome geradas pelo Excel
+            if (!coluna.includes("Unnamed") && coluna.trim() !== "") {
+                
+                // TRAVA VISUAL: Se a célula estiver vazia na planilha, exibe o "-"
+                let valor = row[coluna];
+                let valorDaCelula = (valor !== undefined && valor !== null && String(valor).trim() !== "") ? String(valor).trim() : "-";
+                // Se for a coluna do SEI e o número estiver cadastrado no nosso banco de links, vira um link clicável
+                if (coluna.toUpperCase().includes("SEI") && MAPA_LINKS_SEI[valorDaCelula]) {
+                    valorDaCelula = `<a href="${MAPA_LINKS_SEI[valorDaCelula]}" target="_blank" style="color: #00aaff; font-weight: bold; text-decoration: underline;">${valorDaCelula} 🔗 (Abrir SEI)</a>`;
+                }
+                
+                html += `
+                    <div style="margin-bottom:8px; border-bottom:1px solid #333; padding-bottom:4px;">
+                        <span style="color:#ff3cac; font-size:0.7rem; font-weight:bold; text-transform:uppercase; display:block;">${coluna}</span>
+                        <span style="color:#fff; font-size:0.95rem;">${valorDaCelula}</span>
+                    </div>
+                `;
+            }
+        });
+        html += `</div>`;
+    });
+    
+    divRes.innerHTML = html;
+}
+
+// ==========================================
+// MÓDULO: ORDENAÇÃO E SUBPÁGINA DA MARCA
+// ==========================================
+
+let sortDirection = {}; 
+let dadosDaMarcaAtual = []; // <-- CAIXA FORTE: Guarda os dados da marca aberta
+
+function sortTable(coluna, tabelaId) {
+    const key = tabelaId + '-' + coluna;
+    
+    // Inverte a direção (ascendente/descendente)
+    if (sortDirection[key] === 'asc') sortDirection[key] = 'desc';
+    else sortDirection[key] = 'asc';
+    const direction = sortDirection[key];
+    
+    // Limpa setinhas visuais do cabeçalho
+    document.querySelectorAll(`th span[id^="sort-${tabelaId}-"]`).forEach(span => span.innerHTML = '');
+    document.getElementById(`sort-${tabelaId}-${coluna}`).innerHTML = direction === 'asc' ? ' ▲' : ' ▼';
+
+    let dadosParaOrdenar = [];
+    
+    if (tabelaId === 'main') {
+        const termoBusca = document.getElementById("searchInput").value.toLowerCase();
+        if (termoBusca) {
+            dadosParaOrdenar = allData.filter(r => Object.values(r).some(v => String(v).toLowerCase().includes(termoBusca)));
+        } else {
+            dadosParaOrdenar = [...allData];
+        }
+    } else {
+        // Se for na subpágina, usa a Caixa Forte com os dados corretos!
+        dadosParaOrdenar = [...dadosDaMarcaAtual]; 
+    }
+
+    // Lógica matemática da ordenação
+    dadosParaOrdenar.sort((a, b) => {
+        let valA, valB;
+        switch (coluna) {
+            case 'dias':
+                valA = getDias(a); valB = getDias(b); break;
+            case 'situacao':
+                valA = String(findVal(a, MAP.situacao)).toLowerCase() === 'true' ? 1 : 0;
+                valB = String(findVal(b, MAP.situacao)).toLowerCase() === 'true' ? 1 : 0; break;
+            case 'data':
+                const dA = findVal(a, MAP.data).split(' ')[0].split('/');
+                const dB = findVal(b, MAP.data).split(' ')[0].split('/');
+                valA = new Date(dA[2], dA[1] - 1, dA[0]).getTime() || 0;
+                valB = new Date(dB[2], dB[1] - 1, dB[0]).getTime() || 0; break;
+            default: 
+                valA = String(findVal(a, MAP[coluna]) || '').toLowerCase();
+                valB = String(findVal(b, MAP[coluna]) || '').toLowerCase();
+        }
+        if (valA < valB) return direction === 'asc' ? -1 : 1;
+        if (valA > valB) return direction === 'asc' ? 1 : -1;
+        return 0;
+    });
+
+    // Renderiza a tabela correta
+    if (tabelaId === 'main') {
+        renderTable(dadosParaOrdenar);
+    } else if (tabelaId === 'brand') {
+        renderBrandTable(dadosParaOrdenar);
+    }
+}
+
+// Nova função para desenhar a tabela da marca (deixa o código mais limpo)
+function renderBrandTable(dados) {
+    document.getElementById("brand-table-body").innerHTML = dados.map(row => {
+        const sit = String(findVal(row, MAP.situacao)).toLowerCase() === 'true';
+        const dias = getDias(row);
+        return `<tr onclick="showDetails('${findVal(row, MAP.placa)}')">
+            <td>${findVal(row, MAP.data)}</td>
+            <td>${findVal(row, MAP.unidade)}</td>
+            <td style="color:#00aaff; font-weight:bold">
+                ${findVal(row, MAP.placa)}
+                ${findVal(row, MAP.obs) ? `<span class="note-icon" title="${findVal(row, MAP.obs)}">📝</span>` : ''}
+            </td>
+            <td>${findVal(row, MAP.marca)}</td>
+            <td>${findVal(row, MAP.modelo)}</td>
+            <td style="color:${dias >= 10 ? '#ff4d6d' : '#fff'}; font-weight:bold">${dias} d</td>
+            <td><span class="badge ${sit ? 'badge-green' : 'badge-orange'}">${sit ? 'RESOLVIDO' : 'PENDENTE'}</span></td>
+        </tr>`;
+    }).join("");
+}
+
+// ==========================================
+// MÓDULO: GRÁFICO MENSAL DA MARCA
+// ==========================================
+let brandChartInstance = null; // Guarda o gráfico para podermos apagá-lo ao trocar de marca
+
+function renderBrandChart(dados) {
+    const ctx = document.getElementById('brandMonthlyChart').getContext('2d');
+    
+    // Se já existir um gráfico na tela, destruímos para desenhar o novo
+    if (brandChartInstance) brandChartInstance.destroy();
+
+    // 1. Matemática: Agrupar as VTRs pelo Mês/Ano da Baixa
+    let meses = {};
+
+    dados.forEach(row => {
+        let dataStr = findVal(row, MAP.data); // Pega a data (Ex: 29/04/2026)
+        if (!dataStr) return;
+
+        let partes = dataStr.split(' ')[0].split('/'); // Separa dia, mês e ano
+        if (partes.length >= 3) {
+            let mesAno = partes[1] + '/' + partes[2]; // Fica: "04/2026"
+
+            if (!meses[mesAno]) {
+                meses[mesAno] = { resolvidos: 0, pendentes: 0 };
+            }
+
+            // Conta se está resolvido ou pendente
+            const sit = String(findVal(row, MAP.situacao)).toLowerCase() === 'true';
+            if (sit) meses[mesAno].resolvidos++;
+            else meses[mesAno].pendentes++;
+        }
+    });
+
+    // 2. Ordenar os meses cronologicamente (Jan, Fev, Mar...)
+    let labels = Object.keys(meses).sort((a, b) => {
+        let [mA, yA] = a.split('/');
+        let [mB, yB] = b.split('/');
+        return new Date(yA, mA - 1) - new Date(yB, mB - 1);
+    });
+
+    // Separar os números para o gráfico
+    let dataResolvidos = labels.map(l => meses[l].resolvidos);
+    let dataPendentes = labels.map(l => meses[l].pendentes);
+
+    // 3. Desenhar o Gráfico Bonito
+    brandChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [
+                {
+                    label: 'Resolvidos (OK)',
+                    data: dataResolvidos,
+                    backgroundColor: '#00ff90',
+                    borderRadius: 4
+                },
+                {
+                    label: 'Pendentes (Aguardando)',
+                    data: dataPendentes,
+                    backgroundColor: '#ff4d6d',
+                    borderRadius: 4
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            plugins: {
+                legend: { labels: { color: '#fff', font: { family: 'Inter', size: 12 } } },
+                tooltip: { mode: 'index', intersect: false }
+            },
+            scales: {
+                x: { 
+                    stacked: true, // Empilha as barras
+                    ticks: { color: '#aaa' }, 
+                    grid: { color: '#333', display: false } 
+                },
+                y: { 
+                    stacked: true, // Empilha as barras
+                    ticks: { color: '#aaa', stepSize: 1 }, 
+                    grid: { color: '#333' } 
+                }
+            }
+        }
+    });
+}
+
+// ==========================================
+// FUNÇÕES: SUBPÁGINA EXCLUSIVA DA MARCA
+// ==========================================
+function openBrandView(marca) {
+    document.getElementById("dashboard").style.display = "none";
+    document.getElementById("brand-dashboard").style.display = "block";
+    document.getElementById("brand-main-title").innerText = marca;
+    document.getElementById("brand-subtitle").innerText = "▸ REGISTROS DE VTR: " + marca;
+    
+    // GUARDA OS DADOS NA CAIXA FORTE
+    dadosDaMarcaAtual = allData.filter(r => findVal(r, MAP.marca) === marca);
+
+    // NOVO GATILHO: RENDERIZA O GRÁFICO MENSAL DA MARCA <---------------- COLOQUE ESTA LINHA AQUI
+    renderBrandChart(dadosDaMarcaAtual);
+    
+    // Renderiza a tabela com os dados revertidos (mais novos no topo)
+    renderBrandTable([...dadosDaMarcaAtual].reverse());
+    
+    // RENDERIZA OS NOVOS STATS E AGRUPAMENTOS
+    renderSubDashboardStatsAndGroupings(dadosDaMarcaAtual, 'brand');
+    
+    window.scrollTo(0, 0);
+}
+
+function closeBrandView() {
+    document.getElementById("brand-dashboard").style.display = "none";
+    document.getElementById("dashboard").style.display = "block";
+    window.scrollTo(0, 0);
+}
+
+// ==========================================
+// MÓDULO: SUBPÁGINA CASOS CRÍTICOS
+// ==========================================
+let dadosCriticosAtuais = [];
+let criticoChartInstance = null;
+
+function openCriticoView() {
+    document.getElementById("dashboard").style.display = "none";
+    document.getElementById("critico-dashboard").style.display = "block";
+    
+    // Filtra TODAS as VTRs que caíram na malha fina do "🚨 CASOS CRÍTICOS"
+    dadosCriticosAtuais = allData.filter(r => categorizeDefect(findVal(r, MAP.desc)) === "🚨 CASOS CRÍTICOS");
+    
+    // Desenha a tabela
+    renderCriticoTable([...dadosCriticosAtuais].reverse());
+    
+    // Desenha o gráfico mensal (Reaproveitando a lógica de empilhamento)
+    renderCriticoChart(dadosCriticosAtuais);
+    
+    // RENDERIZA OS NOVOS STATS E AGRUPAMENTOS
+    renderSubDashboardStatsAndGroupings(dadosCriticosAtuais, 'critico');
+    
+    window.scrollTo(0, 0);
+}
+
+function closeCriticoView() {
+    document.getElementById("critico-dashboard").style.display = "none";
+    document.getElementById("dashboard").style.display = "block";
+    window.scrollTo(0, 0);
+}
+
+function renderCriticoTable(dados) {
+    document.getElementById("critico-table-body").innerHTML = dados.map(row => {
+        const sit = String(findVal(row, MAP.situacao)).toLowerCase() === 'true';
+        const dias = getDias(row);
+        return `<tr onclick="showDetails('${findVal(row, MAP.placa)}')">
+            <td>${findVal(row, MAP.data)}</td>
+            <td>${findVal(row, MAP.unidade)}</td>
+            <td style="color:#ff4d6d; font-weight:bold">
+                ${findVal(row, MAP.placa)}
+                ${findVal(row, MAP.obs) ? `<span class="note-icon" title="${findVal(row, MAP.obs)}">📝</span>` : ''}
+            </td>
+            <td>${findVal(row, MAP.marca)}</td>
+            <td>${findVal(row, MAP.modelo)}</td>
+            <td style="color:${dias >= 10 ? '#ff4d6d' : '#fff'}; font-weight:bold">${dias} d</td>
+            <td><span class="badge ${sit ? 'badge-green' : 'badge-orange'}">${sit ? 'RESOLVIDO' : 'PENDENTE'}</span></td>
+        </tr>`;
+    }).join("");
+}
+
+function renderCriticoChart(dados) {
+    const ctx = document.getElementById('criticoMonthlyChart').getContext('2d');
+    if (criticoChartInstance) criticoChartInstance.destroy();
+
+    let meses = {};
+    dados.forEach(row => {
+        let dataStr = findVal(row, MAP.data);
+        if (!dataStr) return;
+        let partes = dataStr.split(' ')[0].split('/');
+        if (partes.length >= 3) {
+            let mesAno = partes[1] + '/' + partes[2];
+            if (!meses[mesAno]) meses[mesAno] = { resolvidos: 0, pendentes: 0 };
+            
+            const sit = String(findVal(row, MAP.situacao)).toLowerCase() === 'true';
+            if (sit) meses[mesAno].resolvidos++;
+            else meses[mesAno].pendentes++;
+        }
+    });
+
+    let labels = Object.keys(meses).sort((a, b) => {
+        let [mA, yA] = a.split('/');
+        let [mB, yB] = b.split('/');
+        return new Date(yA, mA - 1) - new Date(yB, mB - 1);
+    });
+
+    let dataResolvidos = labels.map(l => meses[l].resolvidos);
+    let dataPendentes = labels.map(l => meses[l].pendentes);
+
+    criticoChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [
+                { label: 'Resolvidos (OK)', data: dataResolvidos, backgroundColor: '#00ff90', borderRadius: 4 },
+                { label: 'Pendentes (Aguardando)', data: dataPendentes, backgroundColor: '#ff4d6d', borderRadius: 4 }
+            ]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { labels: { color: '#fff' } } },
+            scales: {
+                x: { stacked: true, ticks: { color: '#aaa' }, grid: { display: false } },
+                y: { stacked: true, ticks: { color: '#aaa', stepSize: 1 }, grid: { color: '#333' } }
+            }
+        }
+    });
+}
+
+// ==========================================
+// MÓDULO: ESTATÍSTICAS E IMPRESSÃO DE SUB-DASHBOARDS
+// ==========================================
+function renderSubDashboardStatsAndGroupings(dados, prefix) {
+    const total = dados.length;
+    const resolvidos = dados.filter(r => String(findVal(r, MAP.situacao)).toLowerCase() === 'true').length;
+    const pendentes = total - resolvidos;
+    const criticos = dados.filter(r => categorizeDefect(findVal(r, MAP.desc)) === "🚨 CASOS CRÍTICOS").length;
+    
+    // Média de resolução
+    const carrosResolvidos = dados.filter(r => String(findVal(r, MAP.situacao)).toLowerCase() === 'true');
+    const somaDias = carrosResolvidos.reduce((sum, r) => sum + getDias(r), 0);
+    const media = carrosResolvidos.length > 0 ? (somaDias / carrosResolvidos.length).toFixed(1) : "0.0";
+
+    const kpiHtml = `
+        <div class="kpi-card" style="--accent:#00ff90">
+            <div class="kpi-label">TOTAL PENDÊNCIA/RESOLVIDO</div>
+            <div class="kpi-value">${total}</div>
+            <div class="kpi-sub" style="color:#00ff90; font-weight:bold">${pendentes} pendentes / ${resolvidos} resolvidos</div>
+        </div>
+        <div class="kpi-card" style="--accent:#ff4d6d">
+            <div class="kpi-label">CASOS CRÍTICOS</div>
+            <div class="kpi-value">${criticos}</div>
+            <div class="kpi-sub" style="color:#ff4d6d; font-weight:bold">Termos críticos identificados</div>
+        </div>
+        <div class="kpi-card" style="--accent:#00aaff">
+            <div class="kpi-label">MÉDIA DE RESOLUÇÃO</div>
+            <div class="kpi-value">${media} d</div>
+            <div class="kpi-sub" style="color:#00aaff; font-weight:bold">Tempo médio dos carros resolvidos</div>
+        </div>
+    `;
+    document.getElementById(`${prefix}-sub-kpis`).innerHTML = kpiHtml;
+
+    // Agrupamento de carros baixados (pendentes)
+    const pendingCars = dados.filter(r => String(findVal(r, MAP.situacao)).toLowerCase() !== 'true');
+    const brackets = {};
+    pendingCars.forEach(r => {
+        const dias = getDias(r);
+        let upperLimit = 10;
+        if (dias > 10) {
+            upperLimit = Math.ceil(dias / 10) * 10;
+        }
+        if (!brackets[upperLimit]) brackets[upperLimit] = [];
+        brackets[upperLimit].push(r);
+    });
+
+    const sortedLimits = Object.keys(brackets).map(Number).sort((a, b) => a - b);
+    let bracketsHtml = "";
+    if (sortedLimits.length === 0) {
+        bracketsHtml = `<div style="color:#aaa; font-style:italic; font-size:0.9rem;">Nenhuma viatura baixada pendente.</div>`;
+    } else {
+        bracketsHtml = sortedLimits.map(limit => {
+            const count = brackets[limit].length;
+            const label = limit === 10 ? "Até 10 dias" : `${limit - 9} a ${limit} dias`;
+            let themeColor = "#00ff90";
+            if (limit > 30) themeColor = "#ff4d6d";
+            else if (limit > 10) themeColor = "#ff8c00";
+
+            return `
+                <div class="bracket-badge" style="border-color:${themeColor}50; background:${themeColor}10;">
+                    <span style="color:${themeColor}; font-weight:bold;">${label}:</span>
+                    <span style="color:#fff; font-weight:bold;">${count} VTR${count > 1 ? 's' : ''}</span>
+                </div>
+            `;
+        }).join("");
+    }
+    document.getElementById(`${prefix}-day-groupings`).innerHTML = bracketsHtml;
+}
+
+function gerarRelatorioPDF(prefix) {
+    if (prefix === 'providencias') {
+        const dataHoje = new Date().toLocaleDateString('pt-BR');
+        const total = providenciasFiltradas.length;
+        const respondidas = providenciasFiltradas.filter(p => {
+            const resp = (p.respondido || "").toUpperCase().trim();
+            return resp === "SIM" || resp === "RESOLVIDO";
+        }).length;
+        const pendentes = providenciasFiltradas.filter(p => {
+            const resp = (p.respondido || "").toUpperCase().trim();
+            return resp === "NÃO" || resp === "NAO" || resp === "PENDENTE";
+        }).length;
+        
+        let summary = `<strong>Relatório Consolidado de Providências Administrativas:</strong><br>`;
+        summary += `Total de <b>${total}</b> documento(s) listado(s). `;
+        summary += `Destes, <b>${respondidas}</b> foram respondidos/resolvidos, <b>${pendentes}</b> continuam pendentes de resposta pela contratada e os demais não se aplicam pendências.`;
+        
+        document.getElementById(`providencias-table-print-summary`).className = "print-only print-summary-box";
+        document.getElementById(`providencias-table-print-summary`).innerHTML = summary;
+        
+        const footerHtml = `
+            <div style="display: flex; justify-content: flex-end; width: 100%; margin-top: 30px;">
+                <div class="signature-box">Espaço para Assinatura Digital GOV.BR</div>
+            </div>
+            <div style="clear: both;"></div>
+            <div style="margin-top: 15px; font-weight: bold; color: #fff; font-size: 0.95rem;">
+                ${dataHoje} &mdash; Assinatura &mdash; Gestor de Contrato CMM
+            </div>
+        `;
+        document.getElementById(`providencias-print-footer`).innerHTML = footerHtml;
+        window.print();
+        return;
+    }
+
+    const dadosRelatorio = prefix === 'brand' ? dadosDaMarcaAtual : dadosCriticosAtuais;
+    const nomePainel = prefix === 'brand' ? document.getElementById("brand-main-title").innerText : "CASOS CRÍTICOS";
+    const dataHoje = new Date().toLocaleDateString('pt-BR');
+
+    // 1. Detalhamento do gráfico mensal
+    let meses = {};
+    dadosRelatorio.forEach(row => {
+        let dataStr = findVal(row, MAP.data);
+        if (!dataStr) return;
+        let partes = dataStr.split(' ')[0].split('/');
+        if (partes.length >= 3) {
+            let mesAno = partes[1] + '/' + partes[2];
+            if (!meses[mesAno]) meses[mesAno] = { resolvidos: 0, pendentes: 0 };
+            const sit = String(findVal(row, MAP.situacao)).toLowerCase() === 'true';
+            if (sit) meses[mesAno].resolvidos++;
+            else meses[mesAno].pendentes++;
+        }
+    });
+
+    let sortedMeses = Object.keys(meses).sort((a, b) => {
+        let [mA, yA] = a.split('/');
+        let [mB, yB] = b.split('/');
+        return new Date(yA, mA - 1) - new Date(yB, mB - 1);
+    });
+
+    let chartSummary = `<strong>Detalhamento Numérico do Gráfico Mensal (${nomePainel}):</strong><br>`;
+    if (sortedMeses.length === 0) {
+        chartSummary += "Nenhum dado mensal registrado.";
+    } else {
+        chartSummary += "Estatísticas mensais de registros de garantia (Resolvidos vs. Pendentes):<br>";
+        chartSummary += "<ul style='margin-top: 5px; margin-left: 20px; padding-left: 0;'>";
+        sortedMeses.forEach(m => {
+            chartSummary += `<li>Mês <b>${m}</b>: ${meses[m].resolvidos} resolvidos (OK) e ${meses[m].pendentes} pendentes (aguardando).</li>`;
+        });
+        chartSummary += "</ul>";
+    }
+    document.getElementById(`${prefix}-chart-print-summary`).className = "print-only print-summary-box";
+    document.getElementById(`${prefix}-chart-print-summary`).innerHTML = chartSummary;
+
+    // 2. Detalhamento da tabela
+    const total = dadosRelatorio.length;
+    const resolvidos = dadosRelatorio.filter(r => String(findVal(r, MAP.situacao)).toLowerCase() === 'true').length;
+    const pendentes = total - resolvidos;
+    const criticos = dadosRelatorio.filter(r => categorizeDefect(findVal(r, MAP.desc)) === "🚨 CASOS CRÍTICOS").length;
+    const maxAtraso = Math.max(...dadosRelatorio.map(r => getDias(r)), 0);
+    const taxa = total > 0 ? ((resolvidos / total) * 100).toFixed(1) : "0.0";
+
+    let tableSummary = `<strong>Detalhamento Numérico dos Registros da Frota (${nomePainel}):</strong><br>`;
+    if (total === 0) {
+        tableSummary += "Nenhum registro encontrado.";
+    } else {
+        tableSummary += `Total de <b>${total}</b> veículo(s) registrado(s) no sub-painel. `;
+        tableSummary += `Destes, <b>${resolvidos}</b> (${taxa}%) estão marcados como <b>RESOLVIDO</b> e <b>${pendentes}</b> estão marcados como <b>PENDENTE</b>.<br>`;
+        tableSummary += `Dentre os casos analisados, foram identificados <b>${criticos}</b> caso(s) com termos críticos de falha gravíssima. `;
+        tableSummary += `O maior tempo de paralisação/baixa registrado na frota selecionada é de <b>${maxAtraso} dias</b>.`;
+    }
+    document.getElementById(`${prefix}-table-print-summary`).className = "print-only print-summary-box";
+    document.getElementById(`${prefix}-table-print-summary`).innerHTML = tableSummary;
+
+    // 3. Rodapé de assinaturas
+    const footerHtml = `
+        <div style="display: flex; justify-content: flex-end; width: 100%; margin-top: 30px;">
+            <div class="signature-box">
+                Espaço para Assinatura Digital GOV.BR
+            </div>
+        </div>
+        <div style="clear: both;"></div>
+        <div style="margin-top: 15px; font-weight: bold; color: #fff; font-size: 0.95rem;">
+            ${dataHoje} &mdash; Assinatura &mdash; Gestor de Contrato
+        </div>
+    `;
+    document.getElementById(`${prefix}-print-footer`).innerHTML = footerHtml;
+
+    // 4. Executa a impressão
+    window.print();
+}
+
+function normalizeOPM(name) {
+    if (!name) return "";
+    return name.toLowerCase().replace(/[\.\-\/º\s]/g, "");
+}
+
+function sanitizePhoneNumber(phone) {
+    if (!phone) return "";
+    let cleaned = phone.replace(/\D/g, "");
+    if (cleaned.length === 0) return "";
+    if (cleaned.length === 10 || cleaned.length === 11) {
+        cleaned = "55" + cleaned;
+    }
+    return cleaned;
+}
+
+function loadContatos(callback) {
+    Papa.parse(CONTATOS_CSV_URL, {
+        download: true,
+        header: false,
+        skipEmptyLines: true,
+        complete(results) {
+            try {
+                let currentComando = "";
+                let currentSubcomando = "";
+                let currentSubfrotaQra = "";
+                let currentSubfrotaWhatsApp = "";
+                let currentSubfrotaEmail = "";
+                
+                for (let i = 1; i < results.data.length; i++) {
+                    const row = results.data[i];
+                    if (row.length < 6) continue;
+                    
+                    const comando = row[0] ? row[0].trim() : "";
+                    const subcomando = row[1] ? row[1].trim() : "";
+                    const subfrotaQra = row[2] ? row[2].trim() : "";
+                    const subfrotaWhatsApp = row[3] ? row[3].trim() : "";
+                    const subfrotaEmail = row[4] ? row[4].trim() : "";
+                    const batalhao = row[5] ? row[5].trim() : "";
+                    const motomecQra = row[6] ? row[6].trim() : "";
+                    const motomecWhatsApp = row[7] ? row[7].trim() : "";
+                    
+                    if (comando !== "") currentComando = comando;
+                    if (subcomando !== "") currentSubcomando = subcomando;
+                    if (subfrotaQra !== "") currentSubfrotaQra = subfrotaQra;
+                    if (subfrotaWhatsApp !== "") currentSubfrotaWhatsApp = subfrotaWhatsApp;
+                    if (subfrotaEmail !== "") currentSubfrotaEmail = subfrotaEmail;
+                    
+                    if (batalhao !== "") {
+                        const normalizedBatalhao = normalizeOPM(batalhao);
+                        contatosMap[normalizedBatalhao] = {
+                            batalhao: batalhao,
+                            comando: currentComando,
+                            subcomando: currentSubcomando,
+                            subfrota: {
+                                qra: currentSubfrotaQra,
+                                whatsapp: currentSubfrotaWhatsApp,
+                                email: currentSubfrotaEmail
+                            },
+                            motomec: {
+                                qra: motomecQra,
+                                whatsapp: motomecWhatsApp
+                            }
+                        };
+                    }
+                }
+            } catch (e) {
+                console.error("Erro ao processar contatos:", e);
+            }
+            if (callback) callback();
+        },
+        error(err) {
+            console.error("Erro ao baixar contatos:", err);
+            if (callback) callback();
+        }
+    });
+}
+
+let providenciasFiltradas = [];
+let statusFiltroProvidencias = 'TODOS';
+let tipoDocumentoFiltro = '';
+let marcaFiltroProvidencias = '';
+let sortDirectionProvidencias = {};
+
+function loadProvidencias(callback) {
+    const url = API_URL + "?action=getProvidencias";
+    fetch(url)
+        .then(response => response.json())
+        .then(data => {
+            if (Array.isArray(data)) {
+                providenciasData = data;
+            } else {
+                console.error("Dados de providencias invalidos:", data);
+            }
+            if (callback) callback();
+        })
+        .catch(err => {
+            console.error("Erro ao carregar providencias:", err);
+            if (callback) callback();
+        });
+}
+
+function sincronizarDriveManual() {
+    const btn = document.getElementById("btnSincronizarDrive");
+    if (!btn) return;
+    
+    const originalText = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = `<span style="display:flex;align-items:center;gap:8px;">🔄 Sincronizando...</span>`;
+    
+    const url = API_URL + "?action=sincronizarDrive";
+    fetch(url)
+        .then(response => response.json())
+        .then(res => {
+            if (res && res.success) {
+                alert(`Sincronização concluída com sucesso!\n\nNovos arquivos importados: ${res.novos}`);
+                loadProvidencias(() => {
+                    filterAndRenderProvidencias();
+                });
+            } else if (res && res.error) {
+                alert(`Erro ao sincronizar: ${res.error}`);
+            } else {
+                alert("Erro desconhecido ao tentar sincronizar.");
+            }
+        })
+        .catch(err => {
+            console.error("Erro na chamada de sincronização:", err);
+            alert("Falha na comunicação com o servidor do Google Sheets.");
+        })
+        .finally(() => {
+            btn.disabled = false;
+            btn.innerHTML = originalText;
+        });
+}
+
+function verificarTipoDocumento(prov, ass, tipo) {
+    function normalizar(str) {
+        if (!str) return "";
+        return str.toString()
+                  .toLowerCase()
+                  .normalize("NFD")
+                  .replace(/[\u0300-\u036f]/g, "") // remove acentos
+                  .trim();
+    }
+    
+    const provNorm = normalizar(prov);
+    const assNorm = normalizar(ass);
+    const tipoNorm = normalizar(tipo); // 'notific', 'ofic', 'msg', 'relatorio', 'ata'
+    
+    if (tipoNorm === 'notific') {
+        return provNorm.includes("notific") || assNorm.includes("notific");
+    }
+    if (tipoNorm === 'ofic') {
+        return provNorm.includes("ofic") || assNorm.includes("ofic");
+    }
+    if (tipoNorm === 'msg' || tipoNorm === 'mensagem') {
+        return provNorm.includes("msg") || provNorm.includes("mensagem") || 
+               assNorm.includes("msg") || assNorm.includes("mensagem");
+    }
+    if (tipoNorm === 'relatorio') {
+        return provNorm.includes("relator") || assNorm.includes("relator");
+    }
+    if (tipoNorm === 'ata' || tipoNorm === 'ata de reuniao') {
+        return provNorm.includes("ata") || assNorm.includes("ata");
+    }
+    return false;
+}
+
+function updateProvidenciasResumoContadores() {
+    let totalNotificacoes = 0;
+    let totalOficios = 0;
+    let totalMensagens = 0;
+    let totalRelatorios = 0;
+    let totalAtas = 0;
+    
+    providenciasData.forEach(p => {
+        const prov = p.providencia || "";
+        const ass = p.assunto || "";
+        if (verificarTipoDocumento(prov, ass, 'notific')) totalNotificacoes++;
+        if (verificarTipoDocumento(prov, ass, 'ofic')) totalOficios++;
+        if (verificarTipoDocumento(prov, ass, 'msg')) totalMensagens++;
+        if (verificarTipoDocumento(prov, ass, 'relatorio')) totalRelatorios++;
+        if (verificarTipoDocumento(prov, ass, 'ata')) totalAtas++;
+    });
+    
+    document.getElementById("resumo-total-notificacoes").innerText = totalNotificacoes;
+    document.getElementById("resumo-total-oficios").innerText = totalOficios;
+    document.getElementById("resumo-total-mensagens").innerText = totalMensagens;
+    document.getElementById("resumo-total-relatorios").innerText = totalRelatorios;
+    document.getElementById("resumo-total-atas").innerText = totalAtas;
+}
+
+// O botão do menu superior PROVIDENCIAS ADM rola a página suavemente até os Documentos Elaborados
+function abrirProvidenciasGeral() {
+    const sec = document.getElementById("providencias-gerais-section");
+    sec.scrollIntoView({ behavior: 'smooth' });
+}
+
+// Abre o subdashboard de providencias a partir da tela principal (resumo)
+function abrirProvidenciasViewFromResumo(tipo) {
+    tipoDocumentoFiltro = (tipo === 'TODOS') ? '' : tipo; // 'NOTIFIC', 'OFIC', 'MSG', 'RELATORIO', 'ATA' ou ''
+    marcaFiltroProvidencias = ''; // Sem filtro de marca
+    statusFiltroProvidencias = 'TODOS';
+    document.getElementById("provSearchInput").value = "";
+    
+    let subTitle = "Todos os Documentos";
+    if (tipo === 'NOTIFIC') subTitle = "Filtrado por Notificações";
+    if (tipo === 'OFIC') subTitle = "Filtrado por Ofícios";
+    if (tipo === 'MSG') subTitle = "Filtrado por Mensagens Numeradas";
+    if (tipo === 'RELATORIO') subTitle = "Filtrado por Relatórios";
+    if (tipo === 'ATA') subTitle = "Filtrado por Atas de Reunião";
+    
+    abrirProvidenciasDashboardCommon(subTitle);
+}
+
+// Abre o subdashboard de providencias a partir da subpagina de marcas
+function abrirProvidenciasMarca() {
+    const marca = document.getElementById("brand-main-title").innerText;
+    marcaFiltroProvidencias = marca;
+    tipoDocumentoFiltro = ''; // Sem filtro de tipo de documento
+    statusFiltroProvidencias = 'TODOS';
+    document.getElementById("provSearchInput").value = "";
+    
+    abrirProvidenciasDashboardCommon(`Marca: ${marca}`);
+}
+
+function abrirProvidenciasDashboardCommon(subtitulo) {
+    // Esconde os outros paineis
+    document.getElementById("dashboard").style.display = "none";
+    document.getElementById("brand-dashboard").style.display = "none";
+    document.getElementById("critico-dashboard").style.display = "none";
+    
+    // Exibe o de providencias
+    document.getElementById("providencias-dashboard").style.display = "block";
+    document.getElementById("providencias-main-title").innerText = "DOCUMENTOS ELABORADOS";
+    document.getElementById("providencias-subtitle").innerText = `▸ ${subtitulo.toUpperCase()}`;
+    
+    // Atualiza classes dos botoes de status e tipo
+    updateFiltroStatusButtonsUI();
+    updateFiltroTipoButtonsUI();
+    
+    // Aplica o filtro e renderiza
+    applyProvidenciasFiltersAndRender();
+    
+    window.scrollTo(0, 0);
+}
+
+function filterProvidenciasByType(tipo) {
+    tipoDocumentoFiltro = (tipo === 'TODOS') ? '' : tipo;
+    updateFiltroTipoButtonsUI();
+    
+    let subTitle = "Todos os Documentos";
+    if (tipo === 'NOTIFIC') subTitle = "Filtrado por Notificações";
+    if (tipo === 'OFIC') subTitle = "Filtrado por Ofícios";
+    if (tipo === 'MSG') subTitle = "Filtrado por Mensagens Numeradas";
+    if (tipo === 'RELATORIO') subTitle = "Filtrado por Relatórios";
+    if (tipo === 'ATA') subTitle = "Filtrado por Atas de Reunião";
+    
+    if (marcaFiltroProvidencias) {
+        subTitle = `Marca: ${marcaFiltroProvidencias} — ${subTitle}`;
+    }
+    document.getElementById("providencias-subtitle").innerText = `▸ ${subTitle.toUpperCase()}`;
+    
+    applyProvidenciasFiltersAndRender();
+}
+
+function updateFiltroTipoButtonsUI() {
+    document.getElementById("btn-prov-type-todos").classList.remove("active");
+    document.getElementById("btn-prov-type-notif").classList.remove("active");
+    document.getElementById("btn-prov-type-ofic").classList.remove("active");
+    document.getElementById("btn-prov-type-msg").classList.remove("active");
+    document.getElementById("btn-prov-type-rel").classList.remove("active");
+    if (document.getElementById("btn-prov-type-ata")) {
+        document.getElementById("btn-prov-type-ata").classList.remove("active");
+    }
+    
+    const activeType = tipoDocumentoFiltro || 'TODOS';
+    if (activeType === 'TODOS') document.getElementById("btn-prov-type-todos").classList.add("active");
+    if (activeType === 'NOTIFIC') document.getElementById("btn-prov-type-notif").classList.add("active");
+    if (activeType === 'OFIC') document.getElementById("btn-prov-type-ofic").classList.add("active");
+    if (activeType === 'MSG') document.getElementById("btn-prov-type-msg").classList.add("active");
+    if (activeType === 'RELATORIO') document.getElementById("btn-prov-type-rel").classList.add("active");
+    if (activeType === 'ATA' && document.getElementById("btn-prov-type-ata")) {
+        document.getElementById("btn-prov-type-ata").classList.add("active");
+    }
+}
+
+function closeProvidenciasView() {
+    document.getElementById("providencias-dashboard").style.display = "none";
+    
+    if (marcaFiltroProvidencias) {
+        // Se veio do subdashboard de marcas, volta para ele
+        document.getElementById("brand-dashboard").style.display = "block";
+    } else {
+        // Senão volta ao geral
+        document.getElementById("dashboard").style.display = "block";
+    }
+    window.scrollTo(0, 0);
+}
+
+function updateFiltroStatusButtonsUI() {
+    document.getElementById("btn-prov-status-todos").classList.remove("active");
+    document.getElementById("btn-prov-status-resp").classList.remove("active");
+    document.getElementById("btn-prov-status-pend").classList.remove("active");
+    
+    if (statusFiltroProvidencias === 'TODOS') {
+        document.getElementById("btn-prov-status-todos").classList.add("active");
+    } else if (statusFiltroProvidencias === 'RESPONDIDO') {
+        document.getElementById("btn-prov-status-resp").classList.add("active");
+    } else if (statusFiltroProvidencias === 'PENDENTE') {
+        document.getElementById("btn-prov-status-pend").classList.add("active");
+    }
+}
+
+function filterProvidenciasByStatus(status) {
+    statusFiltroProvidencias = status;
+    updateFiltroStatusButtonsUI();
+    applyProvidenciasFiltersAndRender();
+}
+
+function searchProvidencias() {
+    applyProvidenciasFiltersAndRender();
+}
+
+function applyProvidenciasFiltersAndRender() {
+    let dados = providenciasData;
+    
+    // 1. Filtro de marca
+    if (marcaFiltroProvidencias) {
+        dados = dados.filter(p => (p.contratada || "").toUpperCase().includes(marcaFiltroProvidencias.toUpperCase()));
+    }
+    
+    // 2. Filtro de tipo de documento
+    if (tipoDocumentoFiltro) {
+        dados = dados.filter(p => {
+            const prov = p.providencia || "";
+            const ass = p.assunto || "";
+            return verificarTipoDocumento(prov, ass, tipoDocumentoFiltro);
+        });
+    }
+    
+    // 3. Filtro de status (Respondido / Pendente)
+    if (statusFiltroProvidencias !== 'TODOS') {
+        dados = dados.filter(p => {
+            const resp = (p.respondido || "").toUpperCase().trim();
+            const isRespondido = (resp === "SIM" || resp === "RESOLVIDO");
+            const isPendente = (resp === "NÃO" || resp === "NAO" || resp === "PENDENTE");
+            if (statusFiltroProvidencias === 'RESPONDIDO') return isRespondido;
+            if (statusFiltroProvidencias === 'PENDENTE') return isPendente;
+            return true;
+        });
+    }
+    
+    // 4. Pesquisa de texto
+    const term = document.getElementById("provSearchInput").value.toLowerCase().trim();
+    if (term) {
+        dados = dados.filter(p => 
+            (p.data || "").toLowerCase().includes(term) ||
+            (p.contratada || "").toLowerCase().includes(term) ||
+            (p.providencia || "").toLowerCase().includes(term) ||
+            (p.assunto || "").toLowerCase().includes(term) ||
+            (p.observacoes || "").toLowerCase().includes(term)
+        );
+    }
+    
+    providenciasFiltradas = dados;
+    
+    // Renderiza KPIs do subdashboard
+    renderProvidenciasSubKpis(providenciasFiltradas);
+    
+    // Renderiza Tabela
+    renderProvidenciasTable(providenciasFiltradas);
+}
+
+function renderProvidenciasSubKpis(lista) {
+    const total = lista.length;
+    const respondidos = lista.filter(p => {
+        const resp = (p.respondido || "").toUpperCase().trim();
+        return resp === "SIM" || resp === "RESOLVIDO";
+    }).length;
+    const pendentes = lista.filter(p => {
+        const resp = (p.respondido || "").toUpperCase().trim();
+        return resp === "NÃO" || resp === "NAO" || resp === "PENDENTE";
+    }).length;
+    
+    let totalNotificacoes = 0;
+    let totalOficios = 0;
+    let totalMensagens = 0;
+    let totalRelatorios = 0;
+    let totalAtas = 0;
+    
+    lista.forEach(p => {
+        const prov = p.providencia || "";
+        const ass = p.assunto || "";
+        if (verificarTipoDocumento(prov, ass, 'notific')) totalNotificacoes++;
+        if (verificarTipoDocumento(prov, ass, 'ofic')) totalOficios++;
+        if (verificarTipoDocumento(prov, ass, 'msg')) totalMensagens++;
+        if (verificarTipoDocumento(prov, ass, 'relatorio')) totalRelatorios++;
+        if (verificarTipoDocumento(prov, ass, 'ata')) totalAtas++;
+    });
+    
+    const kpiHtml = `
+        <div class="kpi-card" style="--accent:#e65c00">
+            <div class="kpi-label">TOTAL PENDÊNCIA/RESOLVIDO</div>
+            <div class="kpi-value">${total}</div>
+            <div class="kpi-sub" style="color:#e65c00; font-weight:bold">${pendentes} pendentes / ${respondidos} resolvidos</div>
+        </div>
+        <div class="kpi-card" style="--accent:#ff5500">
+            <div class="kpi-label">NOTIFICAÇÕES</div>
+            <div class="kpi-value">${totalNotificacoes}</div>
+            <div class="kpi-sub" style="color:#ff5500; font-weight:bold">Notificações enviadas</div>
+        </div>
+        <div class="kpi-card" style="--accent:#00aaff">
+            <div class="kpi-label">OFÍCIOS</div>
+            <div class="kpi-value">${totalOficios}</div>
+            <div class="kpi-sub" style="color:#00aaff; font-weight:bold">Ofícios emitidos</div>
+        </div>
+        <div class="kpi-card" style="--accent:#00ff90">
+            <div class="kpi-label">MENSAGENS NUMERADAS</div>
+            <div class="kpi-value">${totalMensagens}</div>
+            <div class="kpi-sub" style="color:#00ff90; font-weight:bold">Mensagens expedidas</div>
+        </div>
+        <div class="kpi-card" style="--accent:#ffdd00">
+            <div class="kpi-label">RELATÓRIOS</div>
+            <div class="kpi-value">${totalRelatorios}</div>
+            <div class="kpi-sub" style="color:#ffdd00; font-weight:bold">Relatórios elaborados</div>
+        </div>
+        <div class="kpi-card" style="--accent:#da70d6">
+            <div class="kpi-label">ATAS DE REUNIÃO</div>
+            <div class="kpi-value">${totalAtas}</div>
+            <div class="kpi-sub" style="color:#da70d6; font-weight:bold">Atas elaboradas</div>
+        </div>
+    `;
+    document.getElementById("providencias-sub-kpis").innerHTML = kpiHtml;
+}
+
+function renderProvidenciasTable(dados) {
+    if (dados.length === 0) {
+        document.getElementById("providencias-table-body").innerHTML = `
+            <tr>
+                <td colspan="6" style="text-align:center; color:#666; font-style:italic; padding: 20px;">
+                    Nenhum documento encontrado com os filtros atuais.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+    
+    document.getElementById("providencias-table-body").innerHTML = dados.map((p, idx) => {
+        let respondidoBadge = "";
+        const resp = (p.respondido || "").toUpperCase().trim();
+        if (resp === "SIM" || resp === "RESOLVIDO") {
+            respondidoBadge = `<span class="badge badge-green">RESPONDIDO</span>`;
+        } else if (resp === "NÃO" || resp === "NAO" || resp === "PENDENTE") {
+            respondidoBadge = `<span class="badge badge-orange">PENDENTE</span>`;
+        } else {
+            respondidoBadge = `<span class="badge" style="background:rgba(255,255,255,0.06); color:#aaa; border:1px solid rgba(255,255,255,0.15);">NÃO SE APLICA</span>`;
+        }
+        
+        // Extrai link direto do Drive das observações, se houver
+        let linkDrive = "";
+        const obsStr = p.observacoes || "";
+        const matchLink = obsStr.match(/https:\/\/drive\.google\.com\/[^\s\]]+/);
+        if (matchLink) {
+            linkDrive = matchLink[0];
+        }
+        
+        let providenciaCel = p.providencia || "-";
+        Object.keys(MAPA_LINKS_SEI).forEach(seiNum => {
+            if (providenciaCel.includes(seiNum)) {
+                providenciaCel = providenciaCel.replace(seiNum, `<a href="${MAPA_LINKS_SEI[seiNum]}" target="_blank" style="color: #00aaff; font-weight: bold; text-decoration: underline;" onclick="event.stopPropagation();">${seiNum} 🔗</a>`);
+            }
+        });
+        
+        // Adiciona o ícone do Drive se houver link
+        if (linkDrive) {
+            providenciaCel += ` <a href="${linkDrive}" target="_blank" style="color: #da70d6; font-size: 0.9rem; margin-left: 6px; font-weight: bold;" title="Abrir arquivo direto no Google Drive" onclick="event.stopPropagation();">📂</a>`;
+        }
+        
+        let assuntoCel = p.assunto || "-";
+        Object.keys(MAPA_LINKS_SEI).forEach(seiNum => {
+            if (assuntoCel.includes(seiNum)) {
+                assuntoCel = assuntoCel.replace(seiNum, `<a href="${MAPA_LINKS_SEI[seiNum]}" target="_blank" style="color: #00aaff; font-weight: bold; text-decoration: underline;" onclick="event.stopPropagation();">${seiNum} 🔗</a>`);
+            }
+        });
+        
+        let obsTabela = p.observacoes || "-";
+        // Limpa a tag de ID_DRIVE e link do Drive do resumo das observações na tabela
+        obsTabela = obsTabela.replace(/Link: https:\/\/drive\.google\.com\/[^\s]+/, "")
+                             .replace(/\[ID_DRIVE:[^\]]+\]/, "")
+                             .trim();
+        
+        if (obsTabela.length > 80) {
+            obsTabela = obsTabela.substring(0, 77) + "...";
+        }
+        
+        const originalIdx = providenciasData.indexOf(p);
+        
+        return `<tr onclick="showProvidenciaDetails(${originalIdx})">
+            <td>${p.data || "-"}</td>
+            <td style="color:#ff8c00; font-weight:bold">${p.contratada || "-"}</td>
+            <td style="color:#fff;">${providenciaCel}</td>
+            <td>${assuntoCel}</td>
+            <td style="text-align:center;">${respondidoBadge}</td>
+            <td style="color:#aaa; font-style:italic; max-width:300px;">${obsTabela}</td>
+        </tr>`;
+    }).join("");
+}
+
+function showProvidenciaDetails(index) {
+    const p = providenciasData[index];
+    document.getElementById("provModalTitle").innerText = `DETALHES DA PROVIDÊNCIA`;
+    
+    // Extrai o link do Drive se existir
+    let linkDrive = "";
+    const obsStr = p.observacoes || "";
+    const matchLink = obsStr.match(/https:\/\/drive\.google\.com\/[^\s\]]+/);
+    if (matchLink) {
+        linkDrive = matchLink[0];
+    }
+    
+    let providenciaCel = p.providencia || "-";
+    Object.keys(MAPA_LINKS_SEI).forEach(seiNum => {
+        if (providenciaCel.includes(seiNum)) {
+            providenciaCel = providenciaCel.replace(seiNum, `<a href="${MAPA_LINKS_SEI[seiNum]}" target="_blank" style="color: #00aaff; font-weight: bold; text-decoration: underline;">${seiNum} 🔗 (ABRIR NO SEI)</a>`);
+        }
+    });
+    
+    let assuntoCel = p.assunto || "-";
+    Object.keys(MAPA_LINKS_SEI).forEach(seiNum => {
+        if (assuntoCel.includes(seiNum)) {
+            assuntoCel = assuntoCel.replace(seiNum, `<a href="${MAPA_LINKS_SEI[seiNum]}" target="_blank" style="color: #00aaff; font-weight: bold; text-decoration: underline;">${seiNum} 🔗 (ABRIR NO SEI)</a>`);
+        }
+    });
+
+    let respondidoBadge = "";
+    const resp = (p.respondido || "").toUpperCase().trim();
+    if (resp === "SIM" || resp === "RESOLVIDO") {
+        respondidoBadge = `<span class="badge badge-green" style="font-size:0.8rem; padding:6px 12px;">RESPONDIDO</span>`;
+    } else if (resp === "NÃO" || resp === "PENDENTE") {
+        respondidoBadge = `<span class="badge badge-orange" style="font-size:0.8rem; padding:6px 12px;">PENDENTE DE RESPOSTA</span>`;
+    } else {
+        respondidoBadge = `<span class="badge" style="background:#444; color:#fff; border:1px solid #555; font-size:0.8rem; padding:6px 12px;">${p.respondido || "-"}</span>`;
+    }
+    
+    // Limpa a tag do link e ID das observações exibidas no modal
+    let observacoesLimpa = obsStr.replace(/Link: https:\/\/drive\.google\.com\/[^\s]+/, "")
+                                 .replace(/\[ID_DRIVE:[^\]]+\]/, "")
+                                 .trim();
+    if (!observacoesLimpa) {
+        observacoesLimpa = "Nenhuma observação específica cadastrada.";
+    }
+    
+    let driveButtonHtml = "";
+    if (linkDrive) {
+        driveButtonHtml = `
+        <div style="margin-top:20px; padding:15px; background:rgba(218, 112, 214, 0.1); border:1px solid rgba(218, 112, 214, 0.3); border-radius:8px; text-align:center; margin-bottom:15px;">
+            <strong style="color:#da70d6; font-size:0.85rem; text-transform:uppercase; display:block; margin-bottom:8px;">📄 Documento Específico no Drive</strong>
+            <p style="font-size:0.75rem; color:#aaa; margin-bottom:12px;">Visualize ou faça o download deste arquivo diretamente no Google Drive:</p>
+            <a href="${linkDrive}" target="_blank" class="nav-btn" style="background:#da70d6; color:#000; font-weight:bold; justify-content:center; text-decoration:none; padding:10px; border-radius:6px; display:flex; align-items:center; gap:8px;">
+                <svg viewBox="0 0 24 24" style="width:18px;height:18px;fill:currentColor;"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
+                ABRIR DOCUMENTO DIRETO
+            </a>
+        </div>
+        `;
+    }
+    
+    let html = `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; background:#222; padding:15px; border-radius:8px; border-left:4px solid #ff5500;">
+            <div>
+                <span class="detail-label">Status do Documento</span>
+                ${respondidoBadge}
+            </div>
+            <div style="text-align:right;">
+                <span class="detail-label">Data de Registro</span>
+                <strong style="color:#fff; font-size:1rem;">${p.data || "-"}</strong>
+            </div>
+        </div>
+        
+        <div class="detail-item">
+            <span class="detail-label">Contratada / Empresa</span>
+            <strong style="color:#ff8c00; font-size:1.1rem;">${p.contratada || "-"}</strong>
+        </div>
+        
+        <div class="detail-item">
+            <span class="detail-label">Providência (Número do Documento)</span>
+            <span style="color:#fff; font-size:1rem;">${providenciaCel}</span>
+        </div>
+        
+        <div class="detail-item">
+            <span class="detail-label">Assunto</span>
+            <span style="color:#ccc; font-size:0.95rem;">${assuntoCel}</span>
+        </div>
+        
+        <div class="detail-item" style="border-bottom:none;">
+            <span class="detail-label">Observações / Histórico</span>
+            <div style="background:#222; padding:12px; border-radius:6px; font-style:italic; color:#eee; line-height:1.4; border:1px solid #333; margin-top:5px;">
+                ${observacoesLimpa}
+            </div>
+        </div>
+        
+        ${driveButtonHtml}
+        
+        <div style="margin-top:20px; padding:15px; background:rgba(0, 170, 255, 0.1); border:1px solid rgba(0, 170, 255, 0.3); border-radius:8px; text-align:center;">
+            <strong style="color:#00aaff; font-size:0.85rem; text-transform:uppercase; display:block; margin-bottom:8px;">📁 Documentação Geral da Pasta CMM</strong>
+            <p style="font-size:0.75rem; color:#aaa; margin-bottom:12px;">Acesse todos os documentos, ofícios e comprovantes de notificações na nossa pasta compartilhada:</p>
+            <a href="https://drive.google.com/drive/u/2/folders/1XCuR_KFL9xGySxF4pOxlGgVGeOwSwWaK" target="_blank" class="nav-btn" style="background:#00aaff; color:#000; font-weight:bold; justify-content:center; text-decoration:none; padding:10px; border-radius:6px; display:flex; align-items:center; gap:8px;">
+                <svg viewBox="0 0 24 24" style="width:18px;height:18px;fill:currentColor;"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L4 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-8 11H4v-2h8v2zm8-4H4v-2h16v2zm0-4H4V7h16v2z"/></svg>
+                ABRIR PASTA G-DRIVE
+            </a>
+        </div>
+    `;
+    
+    document.getElementById("provModalContent").innerHTML = html;
+    document.getElementById("provModalOverlay").style.display = "block";
+    document.getElementById("providenciaDetailsModal").style.display = "block";
+}
+
+function closeProvidenciaModal() {
+    document.getElementById("provModalOverlay").style.display = "none";
+    document.getElementById("providenciaDetailsModal").style.display = "none";
+}
+
+function sortProvidenciasTable(coluna) {
+    const key = 'prov-' + coluna;
+    if (sortDirectionProvidencias[key] === 'asc') sortDirectionProvidencias[key] = 'desc';
+    else sortDirectionProvidencias[key] = 'asc';
+    const direction = sortDirectionProvidencias[key];
+    
+    document.querySelectorAll(`th span[id^="sort-prov-"]`).forEach(span => span.innerHTML = '');
+    document.getElementById(`sort-prov-${coluna}`).innerHTML = direction === 'asc' ? ' ▲' : ' ▼';
+    
+    providenciasFiltradas.sort((a, b) => {
+        let valA = (a[coluna] || '').toString().toLowerCase();
+        let valB = (b[coluna] || '').toString().toLowerCase();
+        
+        if (coluna === 'data') {
+            const dA = (a.data || '').split('/');
+            const dB = (b.data || '').split('/');
+            valA = dA.length === 3 ? new Date(dA[2], dA[1] - 1, dA[0]).getTime() : 0;
+            valB = dB.length === 3 ? new Date(dB[2], dB[1] - 1, dB[0]).getTime() : 0;
+        }
+        
+        if (valA < valB) return direction === 'asc' ? -1 : 1;
+        if (valA > valB) return direction === 'asc' ? 1 : -1;
+        return 0;
+    });
+    
+    renderProvidenciasTable(providenciasFiltradas);
+}
+
+function init() {
+    // Carrega contatos e providências em paralelo (assíncrono)
+    try { loadContatos(() => {}); } catch(e) {}
+    
+    try {
+        loadProvidencias(() => {
+            updateProvidenciasResumoContadores();
+            if (typeof filterAndRenderProvidencias === 'function') {
+                filterAndRenderProvidencias();
+            }
+        });
+    } catch(e) {}
+
+    // Função de carregamento com Fallback duplo
+    function carregarPlanilhaPrincipal(urlToUse, isFallback) {
+        Papa.parse(urlToUse, {
+            download: true, header: true, skipEmptyLines: true,
+            complete(results) {
+                try {
+                    rawHistoryData = results.data.filter(r => findVal(r, MAP.placa).length > 3);
+                    allData = rawHistoryData;
+
+                    document.getElementById("loader").style.display = "none";
+                    document.getElementById("dashboard").style.display = "block";
+                    renderKPIs(allData);
+                    renderCharts(allData);
+                    renderTable(allData);
+                } catch (e) {
+                    console.error("Erro ao processar os dados:", e);
+                    if (!isFallback) {
+                        carregarPlanilhaPrincipal("https://docs.google.com/spreadsheets/d/1r53K1aiaV1ShKcxatov1R3Mu_LfS1tWbtWvCS5NPCDY/export?format=csv&gid=268714295", true);
+                    } else {
+                        document.getElementById("loader").innerHTML = `<div style="color:#ff4d6d; font-size:1.1rem; padding: 20px; text-align:center;">
+                            ❌ ERRO AO PROCESSAR DADOS:<br><span style="font-size:0.9rem; color:#aaa;">${e.message}</span>
+                        </div>`;
+                    }
+                }
+            },
+            error(err) {
+                console.error("Erro ao baixar planilha pela URL primária:", err);
+                if (!isFallback) {
+                    carregarPlanilhaPrincipal("https://docs.google.com/spreadsheets/d/1r53K1aiaV1ShKcxatov1R3Mu_LfS1tWbtWvCS5NPCDY/export?format=csv&gid=268714295", true);
+                } else {
+                    document.getElementById("loader").innerHTML = `<div style="color:#ff4d6d; font-size:1.1rem; padding: 20px; text-align:center;">
+                        ❌ ERRO DE CONEXÃO:<br><span style="font-size:0.9rem; color:#aaa;">Não foi possível carregar os dados. Verifique a conexão com a internet.</span>
+                    </div>`;
+                }
+            }
+        });
+    }
+
+    carregarPlanilhaPrincipal(CSV_URL, false);
+}
+init();
+
+</script>
+</body>
+</html>
